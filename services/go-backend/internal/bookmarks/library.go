@@ -226,15 +226,25 @@ func (l *Library) all(ctx context.Context, col string) ([]Record, error) {
 		cursor = p.Cursor
 	}
 }
+
+// record applies semantic validation for normal library operations. Migration uses
+// rawRecord to preserve schema-invalid source values without rendering them.
 func (l *Library) record(ctx context.Context, col, k string) (*Record, error) {
+	r, e := l.rawRecord(ctx, col, k)
+	if e == nil && r != nil && col == Collection && !validBookmark(*r) {
+		return nil, httpx.NewError(502, "invalid_stored_record", "Stored bookmark is malformed")
+	}
+	return r, e
+}
+func (l *Library) rawRecord(ctx context.Context, col, k string) (*Record, error) {
 	if l.publicMode {
-		return l.publicRecord(ctx, col, k)
+		return l.publicRawRecord(ctx, col, k)
 	}
 	var r Record
 	e := l.client.Call(ctx, "com.atproto.space.getRecord", "GET", url.Values{"space": {l.space()}, "repo": {l.repo}, "collection": {col}, "rkey": {k}}, nil, &r, true)
 	if spacesUnsupported(e) && !l.spaceObserved {
 		l.publicMode = true
-		return l.publicRecord(ctx, col, k)
+		return l.publicRawRecord(ctx, col, k)
 	}
 	if e == nil || errors.Is(e, pds.ErrNotFound) || errors.Is(e, pds.ErrSpaceNotFound) {
 		l.spaceObserved = true
@@ -242,12 +252,9 @@ func (l *Library) record(ctx context.Context, col, k string) (*Record, error) {
 	if errors.Is(e, pds.ErrNotFound) || errors.Is(e, pds.ErrSpaceNotFound) {
 		return nil, nil
 	}
-	if e == nil && r.URI != l.uri(col, k) {
+	if e == nil && (r.URI != l.uri(col, k) || r.CID == "" || r.Value == nil) {
 		slog.WarnContext(ctx, "PDS space get record identity mismatch", "collection", col, "expected_uri", l.uri(col, k), "returned_uri", r.URI, "has_cid", r.CID != "", "has_value", r.Value != nil)
 		return nil, httpx.NewError(502, "invalid_stored_record", "PDS space record response does not match the requested record address")
-	}
-	if e == nil && col == Collection && !validBookmark(r) {
-		return nil, httpx.NewError(502, "invalid_stored_record", "Stored bookmark is malformed")
 	}
 	return &r, e
 }
