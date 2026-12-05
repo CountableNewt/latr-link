@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "source": "github:CountableNewt/latr-packages#f413cd58a13e981bc04e06fa523042261d66e7c9",
-  "scope": "atproto space:link.latr.personal?manage=create&collection=community.lexicon.bookmarks.bookmark&collection=link.latr.bookmarks.metadata&collection=link.latr.actor.preferences repo:community.lexicon.bookmarks.bookmark?action=delete repo:link.latr.bookmarks.metadata?action=delete repo:link.latr.saved.external?action=delete repo:link.latr.saved.item?action=delete repo:com.latr.saved.external?action=delete repo:com.latr.saved.item?action=delete include:app.userinput.authFull blob:*/*",
+  "source": "github:CountableNewt/latr-packages#41f87eda7b84c4f2cd9e426f5fc9f373639696a9",
+  "scope": "atproto space:link.latr.personal?manage=create&collection=community.lexicon.bookmarks.bookmark&collection=link.latr.bookmarks.metadata&collection=link.latr.actor.preferences repo:community.lexicon.bookmarks.bookmark?action=create&action=update&action=delete include:link.latr.authFull repo:link.latr.saved.external?action=delete repo:link.latr.saved.item?action=delete repo:com.latr.saved.external?action=delete repo:com.latr.saved.item?action=delete include:app.userinput.authFull blob:*/*",
   "environments": [
     {
       "name": "development",
@@ -20,7 +20,7 @@
         "redirect_uris": [
           "link.latr.testing:/oauth/ios"
         ],
-        "scope": "atproto space:link.latr.personal?manage=create&collection=community.lexicon.bookmarks.bookmark&collection=link.latr.bookmarks.metadata&collection=link.latr.actor.preferences repo:community.lexicon.bookmarks.bookmark?action=delete repo:link.latr.bookmarks.metadata?action=delete repo:link.latr.saved.external?action=delete repo:link.latr.saved.item?action=delete repo:com.latr.saved.external?action=delete repo:com.latr.saved.item?action=delete include:app.userinput.authFull blob:*/*",
+        "scope": "atproto space:link.latr.personal?manage=create&collection=community.lexicon.bookmarks.bookmark&collection=link.latr.bookmarks.metadata&collection=link.latr.actor.preferences repo:community.lexicon.bookmarks.bookmark?action=create&action=update&action=delete include:link.latr.authFull repo:link.latr.saved.external?action=delete repo:link.latr.saved.item?action=delete repo:com.latr.saved.external?action=delete repo:com.latr.saved.item?action=delete include:app.userinput.authFull blob:*/*",
         "token_endpoint_auth_method": "none",
         "dpop_bound_access_tokens": true,
         "client_name": "L@tr.link iOS Development",
@@ -40,7 +40,7 @@
         "redirect_uris": [
           "link.latr.testing:/oauth/android"
         ],
-        "scope": "atproto space:link.latr.personal?manage=create&collection=community.lexicon.bookmarks.bookmark&collection=link.latr.bookmarks.metadata&collection=link.latr.actor.preferences repo:community.lexicon.bookmarks.bookmark?action=delete repo:link.latr.bookmarks.metadata?action=delete repo:link.latr.saved.external?action=delete repo:link.latr.saved.item?action=delete repo:com.latr.saved.external?action=delete repo:com.latr.saved.item?action=delete include:app.userinput.authFull blob:*/*",
+        "scope": "atproto space:link.latr.personal?manage=create&collection=community.lexicon.bookmarks.bookmark&collection=link.latr.bookmarks.metadata&collection=link.latr.actor.preferences repo:community.lexicon.bookmarks.bookmark?action=create&action=update&action=delete include:link.latr.authFull repo:link.latr.saved.external?action=delete repo:link.latr.saved.item?action=delete repo:com.latr.saved.external?action=delete repo:com.latr.saved.item?action=delete include:app.userinput.authFull blob:*/*",
         "token_endpoint_auth_method": "none",
         "dpop_bound_access_tokens": true,
         "client_name": "L@tr.link Android Development",
@@ -65,7 +65,7 @@
         "redirect_uris": [
           "link.latr:/oauth/ios"
         ],
-        "scope": "atproto space:link.latr.personal?manage=create&collection=community.lexicon.bookmarks.bookmark&collection=link.latr.bookmarks.metadata&collection=link.latr.actor.preferences repo:community.lexicon.bookmarks.bookmark?action=delete repo:link.latr.bookmarks.metadata?action=delete repo:link.latr.saved.external?action=delete repo:link.latr.saved.item?action=delete repo:com.latr.saved.external?action=delete repo:com.latr.saved.item?action=delete include:app.userinput.authFull blob:*/*",
+        "scope": "atproto space:link.latr.personal?manage=create&collection=community.lexicon.bookmarks.bookmark&collection=link.latr.bookmarks.metadata&collection=link.latr.actor.preferences repo:community.lexicon.bookmarks.bookmark?action=create&action=update&action=delete include:link.latr.authFull repo:link.latr.saved.external?action=delete repo:link.latr.saved.item?action=delete repo:com.latr.saved.external?action=delete repo:com.latr.saved.item?action=delete include:app.userinput.authFull blob:*/*",
         "token_endpoint_auth_method": "none",
         "dpop_bound_access_tokens": true,
         "client_name": "L@tr.link iOS",
@@ -85,7 +85,7 @@
         "redirect_uris": [
           "link.latr:/oauth/android"
         ],
-        "scope": "atproto space:link.latr.personal?manage=create&collection=community.lexicon.bookmarks.bookmark&collection=link.latr.bookmarks.metadata&collection=link.latr.actor.preferences repo:community.lexicon.bookmarks.bookmark?action=delete repo:link.latr.bookmarks.metadata?action=delete repo:link.latr.saved.external?action=delete repo:link.latr.saved.item?action=delete repo:com.latr.saved.external?action=delete repo:com.latr.saved.item?action=delete include:app.userinput.authFull blob:*/*",
+        "scope": "atproto space:link.latr.personal?manage=create&collection=community.lexicon.bookmarks.bookmark&collection=link.latr.bookmarks.metadata&collection=link.latr.actor.preferences repo:community.lexicon.bookmarks.bookmark?action=create&action=update&action=delete include:link.latr.authFull repo:link.latr.saved.external?action=delete repo:link.latr.saved.item?action=delete repo:com.latr.saved.external?action=delete repo:com.latr.saved.item?action=delete include:app.userinput.authFull blob:*/*",
         "token_endpoint_auth_method": "none",
         "dpop_bound_access_tokens": true,
         "client_name": "L@tr.link Android",
@@ -355,7 +355,7 @@
         {
           "xrpcMethod": "com.atproto.space.getRecord",
           "httpMethod": "GET",
-          "count": 75
+          "count": 76
         },
         {
           "xrpcMethod": "com.atproto.space.applyWrites",

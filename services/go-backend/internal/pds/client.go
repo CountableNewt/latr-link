@@ -75,8 +75,8 @@ func (c *Client) Call(ctx context.Context, method, verb string, query url.Values
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		var failure struct{ Error, Message string }
 		_ = json.Unmarshal(raw, &failure)
-		if strings.HasPrefix(method, "com.atproto.space.") && (failure.Error == "MethodNotImplemented" || failure.Error == "XRPCNotSupported") {
-			return httpx.NewError(501, "spaces_unsupported", "Your PDS does not support ATProto spaces; no public records were written")
+		if strings.HasPrefix(method, "com.atproto.space.") && (resp.StatusCode == 400 || resp.StatusCode == 404 || resp.StatusCode == 501) && (failure.Error == "MethodNotFound" || failure.Error == "UnknownMethod" || failure.Error == "NotImplemented" || failure.Error == "MethodNotImplemented" || failure.Error == "XRPCNotSupported" || failure.Error == "XrpcNotSupported" || (resp.StatusCode == 404 && failure.Error == "InvalidRequest" && failure.Message == "Unknown handler")) {
+			return httpx.NewError(501, "spaces_unsupported", "Your PDS does not support ATProto spaces")
 		}
 		if strings.HasPrefix(method, "com.atproto.space.") && failure.Error == "SpaceNotFound" {
 			return ErrSpaceNotFound
@@ -84,7 +84,7 @@ func (c *Client) Call(ctx context.Context, method, verb string, query url.Values
 		if method == "com.atproto.space.createSpace" && failure.Error == "SpaceAlreadyExists" {
 			return ErrSpaceAlreadyExists
 		}
-		if (method == "com.atproto.repo.getRecord" || method == "com.atproto.space.getRecord") && (resp.StatusCode == 404 || (resp.StatusCode == 400 && (failure.Error == "RecordNotFound" || strings.Contains(strings.ToLower(failure.Message), "could not locate record")))) {
+		if (method == "com.atproto.repo.getRecord" || method == "com.atproto.space.getRecord") && ((resp.StatusCode == 404 && failure.Error == "RecordNotFound") || (resp.StatusCode == 400 && (failure.Error == "RecordNotFound" || strings.Contains(strings.ToLower(failure.Message), "could not locate record")))) {
 			return ErrNotFound
 		}
 		if strings.HasPrefix(method, "com.atproto.space.") && failure.Error == "RecordAlreadyExists" {

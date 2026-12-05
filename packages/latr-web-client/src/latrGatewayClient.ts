@@ -5,6 +5,7 @@ import {
   LATR_UPSTREAM_DPOP_HEADER,
 } from "latr-packages/gateway-client";
 
+import { initializeStorage } from "./storageInitialization";
 import { createChainedUpstreamDpopProofPool } from "./upstreamDpopPool";
 
 import {
@@ -117,6 +118,12 @@ function headersForGatewayHop(
   };
 }
 
+export function ensureLatrStorage(oauthSession: OAuthSession, retry = false) {
+  return initializeStorage(oauthSession, (path, input) => latrGatewayJson(oauthSession, path, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
+  }), retry);
+}
+
 export async function latrGatewayFetch(
   oauthSession: OAuthSession,
   path: string,
@@ -136,6 +143,8 @@ export async function latrGatewayFetch(
   if (!supportedPaths.has(pathOnly)) {
     throw new Error("Unsupported L@tr gateway endpoint; use the bookmarks XRPC API");
   }
+  const storageMode = pathOnly.startsWith("/xrpc/link.latr.bookmarks.") && pathOnly !== "/xrpc/link.latr.bookmarks.migrateLegacy"
+    ? await ensureLatrStorage(oauthSession) : "space";
   const config = resolveLatrGatewayConfig();
   if (!options?.skipClientCredential) {
     assertLatrGatewayClientCredential(config);
@@ -147,7 +156,8 @@ export async function latrGatewayFetch(
   const gatewayPathOnly = stripQueryAndFragment(gatewayPath);
   const bookmarkProofPlan = bookmarkUpstreamProofPlanForGatewayRequest(
     method,
-    gatewayPathOnly
+    gatewayPathOnly,
+    storageMode
   );
   const upstreamHeaders: Record<string, string> = {};
   let requestBody = init?.body;

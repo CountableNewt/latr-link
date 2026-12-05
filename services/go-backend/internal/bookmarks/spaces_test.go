@@ -18,7 +18,7 @@ func TestCopyPublicMovesUnknownFieldsAndReferencesThenDeletesSources(t *testing.
 	f := fixture(b, m)
 	l := f.library()
 	out, e := l.CopyPublic(context.Background(), 25, "")
-	if e != nil || out["created"] != 1 {
+	if e != nil || out["copied"] != 1 {
 		t.Fatalf("%#v %v", out, e)
 	}
 	target := f.records[l.uri(Collection, "one")]
@@ -32,9 +32,12 @@ func TestCopyPublicMovesUnknownFieldsAndReferencesThenDeletesSources(t *testing.
 	if len(f.retirements) != 1 || len(f.retirements[0]) != 2 {
 		t.Fatal("source pair not deleted atomically")
 	}
+	if len(f.publicSwaps) != 1 || f.publicSwaps[0] != "commit-0" {
+		t.Fatal("source snapshot not guarded", f.publicSwaps)
+	}
 	for _, w := range f.retirements[0] {
-		if w["swapRecord"] == nil {
-			t.Fatal("source CID not guarded")
+		if w["swapRecord"] != nil {
+			t.Fatal("unsupported per-write CAS field")
 		}
 	}
 	out, e = l.CopyPublic(context.Background(), 25, "")
@@ -117,5 +120,104 @@ func TestLegacyRetainsSourcesWhenPublicCASConflicts(t *testing.T) {
 	out, e := f.library().Migrate(context.Background(), 25, "")
 	if e != nil || out["skippedConflict"] != 1 || out["retired"] != 0 || f.records[b.URI].URI == "" {
 		t.Fatalf("unsafe deletion %#v %v", out, e)
+	}
+}
+
+func TestUnsupportedPDSUsesExistingPublicBookmarks(t *testing.T) {
+	b := publicRecord(rec(Collection, "one", map[string]any{"subject": "https://example.com", "future": true}))
+	m := publicRecord(rec(MetadataCollection, "one", metadata(b.URI, "https://example.com", "unread")))
+	f := fixture(b, m)
+	f.unsupported = true
+	l := f.library()
+	out, e := l.List(context.Background(), 25, "", "")
+	if e != nil || len(out["bookmarks"].([]map[string]any)) != 1 {
+		t.Fatalf("fallback list %#v %v", out, e)
+	}
+	if _, e = l.SetTags(context.Background(), b.URI, []string{"fallback"}); e != nil {
+		t.Fatal(e)
+	}
+	if f.records[b.URI].Value["future"] != true || len(arr(f.records[b.URI].Value, "tags")) != 1 || len(f.writes) != 0 {
+		t.Fatal("public update corrupted source")
+	}
+	if str(f.retirements[0][0], "$type") != "com.atproto.repo.applyWrites#update" || str(f.retirements[0][0], "swapRecord") != "" || f.publicSwaps[0] == "" {
+		t.Fatal("public update lost commit guard")
+	}
+	v, e := l.Save(context.Background(), "https://new.example", nil)
+	if e != nil || !strings.HasPrefix(v["uri"].(string), "at://") {
+		t.Fatalf("fallback save %#v %v", v, e)
+	}
+}
+func TestUnsupportedPDSDoesNotPublishPreferences(t *testing.T) {
+	f := fixture()
+	f.unsupported = true
+	l := f.library()
+	if _, e := l.SetPreferences(context.Background(), map[string]any{"theme": "dark"}); !spacesUnsupported(e) {
+		t.Fatal(e)
+	}
+	if len(f.retirements) != 0 || len(f.writes) != 0 || len(f.records) != 0 {
+		t.Fatal("preferences published to public repo")
+	}
+}
+func TestUnsupportedPDSDoesNotMigrateOrDeleteSources(t *testing.T) {
+	b := publicRecord(rec(Collection, "one", map[string]any{"subject": "https://example.com"}))
+	f := fixture(b)
+	f.unsupported = true
+	out, e := f.library().CopyPublic(context.Background(), 25, "")
+	if e != nil || out["storage"] != "public" || out["retired"] != 0 || len(f.records) != 1 || len(f.retirements) != 0 {
+		t.Fatalf("unsupported migration %#v %v", out, e)
+	}
+}
+func TestDeniedSpacesNeverFallsBackToPublic(t *testing.T) {
+	b := publicRecord(rec(Collection, "one", map[string]any{"subject": "https://example.com"}))
+	f := fixture(b)
+	f.denied = true
+	l := f.library()
+	if _, e := l.List(context.Background(), 25, "", ""); e == nil {
+		t.Fatal("denial hidden")
+	}
+	if l.publicMode || len(f.retirements) != 0 || len(f.writes) != 0 {
+		t.Fatal("denial triggered fallback")
+	}
+	if _, e := l.CopyPublic(context.Background(), 25, ""); e == nil {
+		t.Fatal("migration denial hidden")
+	}
+}
+
+func TestGenericPublic404CannotDiscardMetadataDuringMove(t *testing.T) {
+	b := publicRecord(rec(Collection, "one", map[string]any{"subject": "https://example.com"}))
+	m := publicRecord(rec(MetadataCollection, "one", metadata(b.URI, "https://example.com", "archived")))
+	m.Value["note"] = "preserve me"
+	f := fixture(b, m)
+	f.publicReadFailure = true
+	if _, e := f.library().CopyPublic(context.Background(), 25, ""); e == nil {
+		t.Fatal("generic404 treated as absent metadata")
+	}
+	if len(f.retirements) != 0 || len(f.writes) != 0 || len(f.records) != 2 {
+		t.Fatal("source changed after ambiguous404")
+	}
+}
+
+func TestMigrationAdvancesOnlyOwnCommitWithoutRefreshingSourceSnapshot(t *testing.T) {
+	a := publicRecord(rec(Collection, "a", map[string]any{"subject": "https://a.example"}))
+	b := publicRecord(rec(Collection, "b", map[string]any{"subject": "https://b.example"}))
+	f := fixture(a, b)
+	out, e := f.library().CopyPublic(context.Background(), 25, "")
+	if e != nil || out["retired"] != 2 {
+		t.Fatalf("move %#v %v", out, e)
+	}
+	if f.commitReads != 1 || len(f.publicSwaps) != 2 || f.publicSwaps[0] != "commit-0" || f.publicSwaps[1] != "commit-1" {
+		t.Fatal("migration refreshed stale snapshot or failed to advance its own commits", f.commitReads, f.publicSwaps)
+	}
+}
+func TestPublicFallbackConcurrentMutationRejectsStaleUpdate(t *testing.T) {
+	b := publicRecord(rec(Collection, "one", map[string]any{"subject": "https://example.com", "tags": []string{"original"}}))
+	f := fixture(b)
+	f.unsupported = true
+	f.sourceConflict = true
+	if _, e := f.library().SetTags(context.Background(), b.URI, []string{"new"}); !migrationConflict(e) {
+		t.Fatal("concurrent public mutation was overwritten", e)
+	}
+	if arr(f.records[b.URI].Value, "tags")[0] != "original" || f.commitReads != 1 {
+		t.Fatal("stale snapshot refreshed or original overwritten")
 	}
 }

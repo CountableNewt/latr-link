@@ -1,3 +1,4 @@
+import { initializeStorage } from "./storageInitialization";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import {
@@ -43,11 +44,12 @@ afterEach(() => {
 
 function mockOAuthSession(
   handler: (url: string, init?: RequestInit) => Promise<Response>,
-  onJwtClaims?: (claims: Record<string, string | number>) => void
+  onJwtClaims?: (claims: Record<string, string | number>) => void,
+  initialized = true
 ): OAuthSession {
   let proofCount = 0;
 
-  return {
+  const session = {
     did: "did:plc:viewer",
     fetchHandler: handler,
     getTokenInfo: async () => ({
@@ -78,6 +80,10 @@ function mockOAuthSession(
       },
     },
   } as unknown as OAuthSession;
+  // These facade tests start with an initialized account. Bootstrap ordering and
+  // failures are exercised separately in storageInitialization.test.ts.
+  if (initialized) void initializeStorage(session, async () => ({ ok: true, skippedConflict: 0, storage: "space" }));
+  return session;
 }
 
 describe("latrGatewayFetch upstream proofs", () => {
@@ -203,7 +209,7 @@ describe("latrGatewayFetch upstream proofs", () => {
     expect(upstreamHeader).toBe("");
     expect(body.limit).toBe(25);
     expect(body.cursor).toBe("retry-cursor");
-    expect(body.upstreamDpopProof.split(",")).toHaveLength(366);
+    expect(body.upstreamDpopProof.split(",")).toHaveLength(367);
   });
 
   test("sends explicit gateway Authorization and DPoP headers", async () => {
@@ -402,4 +408,48 @@ describe("latrGatewayFetch upstream proofs", () => {
     }
   });
 
+});
+
+
+describe("account bootstrap before gateway bookmark access", () => {
+  test("runs verified public and legacy moves before the first bookmark read", async () => {
+    const paths: string[] = [];
+    globalThis.fetch = (async (url) => {
+      const path = new URL(String(url)).pathname;
+      paths.push(path);
+      return new Response(JSON.stringify(path.endsWith("listBookmarks")
+        ? { bookmarks: [] } : { ok: true, skippedConflict: 0, storage: "space" }), { status: 200 });
+    }) as typeof fetch;
+    const oauth = mockOAuthSession(async () => new Response(null, { status: 400, headers: { "DPoP-Nonce": "nonce" } }), undefined, false);
+    await latrGatewayJson(oauth, latrXrpcPath(LATR_XRPC.listBookmarks));
+    await latrGatewayJson(oauth, latrXrpcPath(LATR_XRPC.listBookmarks));
+    expect(paths).toEqual([
+      "/xrpc/link.latr.spaces.migratePublic", "/xrpc/link.latr.bookmarks.migrateLegacy",
+      "/xrpc/link.latr.bookmarks.listBookmarks", "/xrpc/link.latr.bookmarks.listBookmarks",
+    ]);
+  });
+  test("unsupported capability selects public proof targets and skips the legacy move", async () => {
+    const paths: string[] = [];
+    const claims: Record<string, string | number>[] = [];
+    globalThis.fetch = (async url => {
+      const path = new URL(String(url)).pathname;
+      paths.push(path);
+      return new Response(JSON.stringify(path.endsWith("migratePublic")
+        ? { ok: true, skippedConflict: 0, storage: "public" } : { bookmarks: [] }), { status: 200 });
+    }) as typeof fetch;
+    const oauth = mockOAuthSession(async () => new Response(null, { status: 400, headers: { "DPoP-Nonce": "nonce" } }), claim => claims.push(claim), false);
+    await latrGatewayJson(oauth, latrXrpcPath(LATR_XRPC.listBookmarks));
+    expect(paths).toEqual(["/xrpc/link.latr.spaces.migratePublic", "/xrpc/link.latr.bookmarks.listBookmarks"]);
+    expect(claims.some(claim => String(claim.htu).includes("com.atproto.repo.listRecords"))).toBe(true);
+  });
+  test("a migration authorization failure prevents the bookmark read", async () => {
+    const paths: string[] = [];
+    globalThis.fetch = (async url => {
+      paths.push(new URL(String(url)).pathname);
+      return new Response(JSON.stringify({ error: "ExpiredToken", message: "Sign in again" }), { status: 401 });
+    }) as typeof fetch;
+    const oauth = mockOAuthSession(async () => new Response(null, { status: 400, headers: { "DPoP-Nonce": "nonce" } }), undefined, false);
+    await expect(latrGatewayJson(oauth, latrXrpcPath(LATR_XRPC.listBookmarks))).rejects.toMatchObject({ status: 401 });
+    expect(paths).toEqual(["/xrpc/link.latr.spaces.migratePublic"]);
+  });
 });

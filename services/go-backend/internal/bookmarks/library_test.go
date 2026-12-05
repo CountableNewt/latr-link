@@ -7,6 +7,7 @@ import (
 	"github.com/CountableNewt/latr-link/services/go-backend/internal/auth"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -16,12 +17,18 @@ type transport func(*http.Request) (*http.Response, error)
 func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 type fakeRepo struct {
-	records        map[string]Record
-	writes         [][]map[string]any
-	conflict       bool
-	sourceConflict bool
-	corruptCopy    bool
-	retirements    [][]map[string]any
+	records           map[string]Record
+	writes            [][]map[string]any
+	conflict          bool
+	unsupported       bool
+	denied            bool
+	sourceConflict    bool
+	publicReadFailure bool
+	corruptCopy       bool
+	retirements       [][]map[string]any
+	publicRevision    int
+	publicSwaps       []string
+	commitReads       int
 }
 
 func (f *fakeRepo) library() *Library {
@@ -30,9 +37,21 @@ func (f *fakeRepo) library() *Library {
 		proofs += strings.Repeat("a."+base64.RawURLEncoding.EncodeToString([]byte(`{"htu":"https://pds.example/xrpc/`+spec.m+`","htm":"`+spec.v+`"}`))+".sig,", 100)
 	}
 	return New(auth.Context{DID: "did:plc:test", PDSEndpoint: "https://pds.example", SignatureVerified: true, UpstreamProofs: auth.NewProofPool(proofs)}, &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		if strings.Contains(r.URL.Path, ".space.") && (f.unsupported || f.denied) {
+			code := "MethodNotImplemented"
+			status := 404
+			if f.denied {
+				code = "Forbidden"
+				status = 403
+			}
+			return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(`{"error":"` + code + `"}`))}, nil
+		}
 		var body any
 		status := 200
 		switch strings.TrimPrefix(r.URL.Path, "/xrpc/") {
+		case "com.atproto.sync.getLatestCommit":
+			f.commitReads++
+			body = map[string]any{"cid": "commit-" + strconv.Itoa(f.publicRevision), "rev": "rev"}
 		case "com.atproto.space.createSpace":
 			body = map[string]any{}
 		case "com.atproto.repo.listRecords", "com.atproto.space.listRecords":
@@ -48,6 +67,11 @@ func (f *fakeRepo) library() *Library {
 			}
 			body = map[string]any{"records": rs}
 		case "com.atproto.repo.getRecord", "com.atproto.space.getRecord":
+			if f.publicReadFailure && strings.Contains(r.URL.Path, ".repo.") {
+				status = 404
+				body = map[string]any{"error": "NotFound", "message": "upstream route missing"}
+				break
+			}
 			uri := "at://did:plc:test/" + r.URL.Query().Get("collection") + "/" + r.URL.Query().Get("rkey")
 			if strings.Contains(r.URL.Path, ".space.") {
 				uri = "at:space/did:plc:test/link.latr.personal/self/did:plc:test/" + r.URL.Query().Get("collection") + "/" + r.URL.Query().Get("rkey")
@@ -60,28 +84,32 @@ func (f *fakeRepo) library() *Library {
 				body = map[string]any{"error": "RecordNotFound"}
 			}
 		case "com.atproto.repo.applyWrites":
-			var input struct{ Writes []map[string]any }
+			var input struct {
+				Writes     []map[string]any
+				SwapCommit string
+			}
 			_ = json.NewDecoder(r.Body).Decode(&input)
 			f.retirements = append(f.retirements, input.Writes)
+			f.publicSwaps = append(f.publicSwaps, input.SwapCommit)
 			if f.sourceConflict {
+				f.publicRevision++
+			}
+			if input.SwapCommit != "commit-"+strconv.Itoa(f.publicRevision) {
 				status = 409
 				body = map[string]any{"error": "InvalidSwap"}
 				break
 			}
+
 			for _, w := range input.Writes {
 				uri := "at://did:plc:test/" + str(w, "collection") + "/" + str(w, "rkey")
-				if str(w, "swapRecord") == "" || f.records[uri].CID != str(w, "swapRecord") {
-					status = 409
+				if strings.HasSuffix(str(w, "$type"), "#delete") {
+					delete(f.records, uri)
+				} else {
+					f.records[uri] = Record{URI: uri, CID: "new", Value: w["value"].(map[string]any)}
 				}
 			}
-			if status == 409 {
-				body = map[string]any{"error": "InvalidSwap"}
-				break
-			}
-			for _, w := range input.Writes {
-				delete(f.records, "at://did:plc:test/"+str(w, "collection")+"/"+str(w, "rkey"))
-			}
-			body = map[string]any{}
+			f.publicRevision++
+			body = map[string]any{"commit": map[string]any{"cid": "commit-" + strconv.Itoa(f.publicRevision), "rev": "rev"}}
 		case "com.atproto.space.applyWrites":
 			var input struct{ Writes []map[string]any }
 			_ = json.NewDecoder(r.Body).Decode(&input)

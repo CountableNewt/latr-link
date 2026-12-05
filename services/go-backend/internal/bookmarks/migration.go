@@ -39,6 +39,13 @@ func collection(r Record) string {
 	return ""
 }
 func (l *Library) Migrate(ctx context.Context, limit int, cursor string) (map[string]any, error) {
+	_, probeError := l.record(ctx, PreferencesCollection, "self")
+	if spacesUnsupported(probeError) || l.publicMode {
+		return map[string]any{"ok": true, "scanned": 0, "created": 0, "reused": 0, "duplicates": 0, "skippedConflict": 0, "cached": 0, "retired": 0, "storage": "public"}, nil
+	}
+	if probeError != nil {
+		return nil, probeError
+	}
 	externals := map[string]Record{}
 	for _, col := range []string{"link.latr.saved.external", "com.latr.saved.external"} {
 		rs, e := l.publicAll(ctx, col)

@@ -33,9 +33,12 @@ type page struct {
 	Cursor  string   `json:"cursor,omitempty"`
 }
 type Library struct {
-	repo       string
-	client     *pds.Client
-	spaceReady bool
+	repo          string
+	client        *pds.Client
+	spaceReady    bool
+	publicMode    bool
+	spaceObserved bool
+	publicCommit  string
 }
 
 func New(a auth.Context, c *http.Client) *Library {
@@ -157,6 +160,9 @@ func validBookmark(r Record) bool {
 	return true
 }
 func (l *Library) list(ctx context.Context, col string, limit int, cursor string) (page, error) {
+	if l.publicMode {
+		return l.publicLibraryList(ctx, col, limit, cursor)
+	}
 	q := url.Values{"space": {l.space()}, "repo": {l.repo}, "collection": {col}, "limit": {strconv.Itoa(limit)}}
 	if cursor != "" {
 		q.Set("cursor", cursor)
@@ -170,6 +176,13 @@ func (l *Library) list(ctx context.Context, col string, limit int, cursor string
 		Cursor string
 	}
 	e := l.client.Call(ctx, "com.atproto.space.listRecords", "GET", q, nil, &response, true)
+	if spacesUnsupported(e) && !l.spaceObserved {
+		l.publicMode = true
+		return l.publicLibraryList(ctx, col, limit, cursor)
+	}
+	if e == nil || errors.Is(e, pds.ErrSpaceNotFound) {
+		l.spaceObserved = true
+	}
 	if errors.Is(e, pds.ErrSpaceNotFound) {
 		return page{Records: []Record{}}, nil
 	}
@@ -212,8 +225,18 @@ func (l *Library) all(ctx context.Context, col string) ([]Record, error) {
 	}
 }
 func (l *Library) record(ctx context.Context, col, k string) (*Record, error) {
+	if l.publicMode {
+		return l.publicRecord(ctx, col, k)
+	}
 	var r Record
 	e := l.client.Call(ctx, "com.atproto.space.getRecord", "GET", url.Values{"space": {l.space()}, "repo": {l.repo}, "collection": {col}, "rkey": {k}}, nil, &r, true)
+	if spacesUnsupported(e) && !l.spaceObserved {
+		l.publicMode = true
+		return l.publicRecord(ctx, col, k)
+	}
+	if e == nil || errors.Is(e, pds.ErrNotFound) || errors.Is(e, pds.ErrSpaceNotFound) {
+		l.spaceObserved = true
+	}
 	if errors.Is(e, pds.ErrNotFound) || errors.Is(e, pds.ErrSpaceNotFound) {
 		return nil, nil
 	}
@@ -240,11 +263,14 @@ func (l *Library) apply(ctx context.Context, w []map[string]any) error {
 	if len(w) == 0 {
 		return nil
 	}
+	if l.publicMode {
+		return l.publicApply(ctx, w)
+	}
 	if e := l.ensureSpace(ctx); e != nil {
 		return e
 	}
 	// The batch is atomic, but the Spaces API does not expose compare-and-swap.
-	e := l.client.Call(ctx, "com.atproto.space.applyWrites", "POST", nil, map[string]any{"space": l.space(), "repo": l.repo, "writes": w}, nil, true)
+	e := l.client.Call(ctx, "com.atproto.space.applyWrites", "POST", nil, map[string]any{"space": l.space(), "repo": l.repo, "writes": spaceWrites(w)}, nil, true)
 	if errors.Is(e, pds.ErrConflict) {
 		return httpx.NewError(409, "conflict", "Records changed; retry the operation")
 	}

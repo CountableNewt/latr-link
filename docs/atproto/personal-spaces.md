@@ -1,6 +1,6 @@
 # Personal spaces
 
-L@tr stores personal data in `at:space/{did}/link.latr.personal/self`, using the account's own DID as both authority and author and `com.atproto.personalspace.policy` as its access policy.
+Spaces are the required storage model on capable hosts. L@tr stores personal data in `at:space/{did}/link.latr.personal/self`, using the account's own DID as both authority and author and `com.atproto.personalspace.policy` as its access policy.
 
 The space contains:
 
@@ -12,17 +12,19 @@ A community collection does not need to share the space type's namespace. ATProt
 
 ## Authentication and rollout
 
-Deploy the gateway and client changes together. Web, extension and native OAuth metadata request the same personal-space access, explicitly listing all three collections. Public permissions are limited to deleting verified migration sources. Existing sessions must sign out and sign in again. A spaces-capable PDS is required; unsupported hosts and denied grants produce errors instead of falling back to public writes.
+Deploy the gateway and client changes together. Web, extension and native OAuth metadata request the same personal-space access, explicitly listing all three collections. The declared metadata also includes the existing public bookmark permissions for hosts without spaces. Before authorization, clients probe the verified PDS; an explicit unsupported-method response removes space scopes from the request so older OAuth servers can sign in. Existing sessions on spaces-capable hosts must sign out and sign in again. Authentication failures, timeouts, generic missing resources, and denied grants never select public storage.
 
 Normal data operations use authenticated `com.atproto.space.listRecords`, `getRecord`, and `applyWrites`. Space creation is lazy, before the first write. List responses lack record URIs; the gateway reconstructs current `at:space/` URIs from the explicit space, author, collection and key. Personal-space access is access control, not end-to-end encryption.
 
-## Move existing data
+## Automatic setup and migration
 
-Use **Move public and legacy bookmarks** in Settings. Import is explicit so a device cannot silently restore a bookmark deleted in the space by reading an old public copy.
+Before library access or saving, clients initialize account storage automatically. On a spaces-capable host they move all public and legacy bookmarks, with pagination, before continuing. Concurrent requests share initialization; failed or conflicting migrations block access and retry instead of displaying an empty successful library. Settings exposes **Retry storage setup**, not an opt-in storage choice.
 
-The mover pages public community bookmarks, copies their complete values and matching metadata, preserves record keys and unknown fields, and rewrites `bookmarkUri` to the new URI. It verifies the destination records before deleting originals. Public deletion uses the original record CIDs as conditional writes; changed sources remain public for review. Conflicting destination records are never overwritten. A retry reuses verified copies and continues safely. Legacy records use the same source-to-space boundary and preserve their existing conflict checks.
+Only an explicit unsupported spaces API response selects the existing public bookmark and metadata path. Such hosts keep configuration preferences locally, as before; the app does not publish preferences as a side effect of fallback. Capability is checked again in a new runtime so a PDS upgrade can enable migration. Space writes are never redirected to public storage after a partial space operation or an authorization failure.
 
-Deletion cannot retract records previously copied by relays, indexers, archives, or other clients. Conflicting and malformed records remain public and are reported. A completed request does not imply every record moved when its `skippedConflict` count is nonzero.
+The mover pages public community bookmarks, copies their complete values and matching metadata, preserves record keys and unknown fields, and rewrites `bookmarkUri` to the new URI. It verifies the destination records before deleting originals. Public deletion uses a repository commit captured before reading source records and a top-level `swapCommit` batch guard; concurrent public edits leave sources in place for review. Conflicting destination records are never overwritten. A retry reuses verified copies and continues safely. Legacy records use the same source-to-space boundary and preserve their existing conflict checks.
+
+Deletion cannot retract records previously copied by relays, indexers, archives, or other clients. Conflicting and malformed records remain public and are reported. A completed page does not imply every record moved when its `skippedConflict` count is nonzero; application initialization treats those counts as blockers.
 
 ## Preferences and local state
 
@@ -32,7 +34,7 @@ OAuth credentials, device environment selection, pending offline saves, and deri
 
 ## Concurrency limitation
 
-The current spaces write Lexicons do not expose `swapRecord`. Bookmark and metadata writes are atomic within a space, but read-modify-write edits cannot promise the cross-client compare-and-swap guarantee available in the public repository API. Unknown fields are retained from the fetched record. Concurrent edits on different clients may still overwrite one another; migration refuses existing destination values that differ rather than updating them.
+The current spaces write Lexicons expose neither per-record `swapRecord` nor repository-level `swapCommit`. Public batch writes support a top-level `swapCommit`, not per-write `swapRecord`. Bookmark and metadata writes are atomic within a space, but read-modify-write edits cannot promise the cross-client compare-and-swap guarantee available in the public repository API. Unknown fields are retained from the fetched record. Concurrent edits on different clients may still overwrite one another; migration refuses existing destination values that differ rather than updating them.
 
 ## Verification
 

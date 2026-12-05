@@ -10,7 +10,7 @@ import {
   Bold,
   type LucideIcon,
 } from "lucide-react";
-import { latrGatewayJson } from "latr-web-client/latrGatewayClient";
+import { ensureLatrStorage } from "latr-web-client/latrGatewayClient";
 import { useRouter } from "next/navigation";
 import type { CSSProperties } from "react";
 import { useEffect, useState } from "react";
@@ -111,25 +111,10 @@ export default function SettingsPage() {
     const oauth = getOAuthSession();
     if (!oauth || moving) return;
     setMoving(true);
-    setMessage("Moving public bookmarks into your personal space…");
+    setMessage("Setting up account storage…");
     try {
-      let cursor: string | undefined;
-      let conflicts = 0;
-      const seen = new Set<string>();
-      for (const route of ["/xrpc/link.latr.spaces.migratePublic", "/xrpc/link.latr.bookmarks.migrateLegacy"]) {
-        cursor = undefined;
-        seen.clear();
-        do {
-          const result: { cursor?: string; skippedConflict: number } = await latrGatewayJson<{ cursor?: string; skippedConflict: number }>(oauth, route, {
-            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ limit: 25, ...(cursor ? { cursor } : {}) }),
-          });
-          conflicts += result.skippedConflict;
-          cursor = result.cursor;
-          if (cursor && seen.has(cursor)) throw new Error("Migration stopped because the server repeated a cursor. You can retry safely.");
-          if (cursor) seen.add(cursor);
-        } while (cursor);
-      }
-      setMessage(conflicts ? `Move finished with ${conflicts} conflicting records left unchanged. Conflicting public originals are retained.` : "Bookmarks moved into your personal space. Verified public originals have been removed.");
+      const mode = await ensureLatrStorage(oauth, true);
+      setMessage(mode === "space" ? "Personal space ready. Verified public originals have been removed." : "Your PDS does not support spaces. Bookmarks use your public repository and preferences stay on this device.");
       router.refresh();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Move failed. You can retry safely.");
@@ -174,10 +159,10 @@ export default function SettingsPage() {
       <div className="mx-auto w-full max-w-[760px] px-4 pb-6 pt-2 sm:px-6 lg:px-8">
         <section className="my-4 rounded-lg border border-border p-4" aria-label="Personal space">
           <h2 className="font-medium">Personal space</h2>
-          <p className="mt-2 text-sm text-muted-foreground">Your bookmarks, reading state, and appearance preferences sync through your ATProto personal space. Existing sessions need a fresh sign-in to grant access.</p>
-          <p role="status" className="mt-2 text-sm text-muted-foreground">{demoMode ? "Demo preferences stay on this device." : syncStatus === "saved" ? "Preferences synced." : syncStatus === "error" ? "Preferences could not sync. Your changes are kept on this device and will retry when you return online." : syncStatus === "pending" ? "Saving preferences…" : "Loading preferences…"}</p>
-          <p className="mt-2 text-sm text-muted-foreground">Move your existing public bookmarks and reading metadata into this space. Public originals are deleted after their copies are verified. Previously published copies may still exist elsewhere.</p>
-          <Button className="mt-3" variant="outline" onClick={movePublicLibrary} disabled={moving || demoMode}>{moving ? "Moving…" : "Move public and legacy bookmarks"}</Button>
+          <p className="mt-2 text-sm text-muted-foreground">Spaces are the default for bookmarks, reading state, and appearance preferences. Existing sessions need a fresh sign-in to grant access. Public bookmark storage is used only when your PDS does not support spaces.</p>
+          <p role="status" className="mt-2 text-sm text-muted-foreground">{demoMode ? "Demo preferences stay on this device." : syncStatus === "local" ? "This PDS does not support spaces. Preferences stay on this device." : syncStatus === "saved" ? "Preferences synced." : syncStatus === "error" ? "Preferences could not sync. Your changes are kept on this device and will retry when you return online." : syncStatus === "pending" ? "Saving preferences…" : "Loading preferences…"}</p>
+          <p className="mt-2 text-sm text-muted-foreground">On a compatible PDS, existing bookmarks move automatically before library access or saving. Public originals are deleted after verification. Previously published copies may still exist elsewhere.</p>
+          <Button className="mt-3" variant="outline" onClick={movePublicLibrary} disabled={moving || demoMode}>{moving ? "Setting up…" : "Retry storage setup"}</Button>
         </section>
         <header className="mb-6">
           <h1 className="text-3xl font-semibold leading-tight text-foreground">
@@ -331,7 +316,7 @@ export default function SettingsPage() {
             <div className="min-w-0">
               <h2 className="text-base font-semibold text-foreground">Export</h2>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                Download a JSON snapshot of your `link.latr.saved.item` records.
+                Download a JSON snapshot of your bookmarks, reading metadata, and appearance preferences.
                 Resolved previews are not included.
               </p>
             </div>

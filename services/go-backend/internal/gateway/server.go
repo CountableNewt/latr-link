@@ -67,7 +67,7 @@ func respondError(w http.ResponseWriter, r *http.Request, err error) {
 		status, code, msg = 404, "bookmark_not_found", "Bookmark not found"
 	}
 	if strings.HasPrefix(r.URL.Path, "/xrpc/") {
-		names := map[string]string{"invalid_request": "InvalidRequest", "invalid_url": "InvalidUrl", "missing_auth": "AuthRequired", "invalid_token": "InvalidToken", "missing_dpop": "InvalidDpop", "invalid_dpop": "InvalidDpop", "invalid_dpop_replay": "InvalidDpop", "client_auth_required": "ClientAuthRequired", "bookmark_not_found": "BookmarkNotFound", "conflict": "Conflict", "xrpc_not_supported": "XrpcNotSupported", "retired": "XrpcNotSupported"}
+		names := map[string]string{"spaces_unsupported": "SpacesUnsupported", "invalid_request": "InvalidRequest", "invalid_url": "InvalidUrl", "missing_auth": "AuthRequired", "invalid_token": "InvalidToken", "missing_dpop": "InvalidDpop", "invalid_dpop": "InvalidDpop", "invalid_dpop_replay": "InvalidDpop", "client_auth_required": "ClientAuthRequired", "bookmark_not_found": "BookmarkNotFound", "conflict": "Conflict", "xrpc_not_supported": "XrpcNotSupported", "retired": "XrpcNotSupported"}
 		if name, ok := names[code]; ok {
 			code = name
 		} else if status == 401 {

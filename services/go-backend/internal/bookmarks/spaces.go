@@ -8,13 +8,19 @@ import (
 	"github.com/CountableNewt/latr-link/services/go-backend/internal/pds"
 	"net/url"
 	"strconv"
+	"strings"
 )
 
 const SpaceType = "link.latr.personal"
 const PreferencesCollection = "link.latr.actor.preferences"
 
-func (l *Library) space() string            { return "at:space/" + l.repo + "/" + SpaceType + "/self" }
-func (l *Library) uri(col, k string) string { return l.space() + "/" + l.repo + "/" + col + "/" + k }
+func (l *Library) space() string { return "at:space/" + l.repo + "/" + SpaceType + "/self" }
+func (l *Library) uri(col, k string) string {
+	if l.publicMode {
+		return "at://" + l.repo + "/" + col + "/" + k
+	}
+	return l.space() + "/" + l.repo + "/" + col + "/" + k
+}
 func (l *Library) ensureSpace(ctx context.Context) error {
 	if l.spaceReady {
 		return nil
@@ -27,6 +33,9 @@ func (l *Library) ensureSpace(ctx context.Context) error {
 	return nil
 }
 func (l *Library) publicList(ctx context.Context, col string, limit int, cursor string) (page, error) {
+	if e := l.capturePublicCommit(ctx); e != nil {
+		return page{}, e
+	}
 	q := url.Values{"repo": {l.repo}, "collection": {col}, "limit": {strconv.Itoa(limit)}}
 	if cursor != "" {
 		q.Set("cursor", cursor)
@@ -57,13 +66,21 @@ func (l *Library) publicAll(ctx context.Context, col string) ([]Record, error) {
 }
 
 // CopyPublic moves records into the space, then deletes only verified public originals.
-// Original CIDs guard the atomic public deletion against concurrent source changes.
+// A repository commit snapshot guards deletion against concurrent public changes.
 func (l *Library) CopyPublic(ctx context.Context, limit int, cursor string) (map[string]any, error) {
+	// Negotiate support before reading or deleting public records.
+	_, probeError := l.record(ctx, PreferencesCollection, "self")
+	if spacesUnsupported(probeError) || l.publicMode {
+		return map[string]any{"ok": true, "scanned": 0, "copied": 0, "reused": 0, "retired": 0, "skippedConflict": 0, "storage": "public"}, nil
+	}
+	if probeError != nil {
+		return nil, probeError
+	}
 	p, e := l.publicList(ctx, Collection, bound(limit, 25), cursor)
 	if e != nil {
 		return nil, e
 	}
-	out := map[string]any{"ok": true, "scanned": len(p.Records), "created": 0, "reused": 0, "skippedConflict": 0, "retired": 0}
+	out := map[string]any{"ok": true, "scanned": len(p.Records), "copied": 0, "reused": 0, "skippedConflict": 0, "retired": 0, "storage": "space"}
 	for _, b := range p.Records {
 		if !validBookmark(b) {
 			out["skippedConflict"] = out["skippedConflict"].(int) + 1
@@ -139,7 +156,7 @@ func (l *Library) CopyPublic(ctx context.Context, limit int, cursor string) (map
 			return nil, e
 		}
 		out["retired"] = out["retired"].(int) + len(sources)
-		field := "created"
+		field := "copied"
 		if existing != nil {
 			field = "reused"
 		}
@@ -151,6 +168,9 @@ func (l *Library) CopyPublic(ctx context.Context, limit int, cursor string) (map
 	return out, nil
 }
 func (l *Library) GetPreferences(ctx context.Context) (map[string]any, error) {
+	if l.publicMode {
+		return nil, unsupportedSpaces()
+	}
 	r, e := l.record(ctx, PreferencesCollection, "self")
 	if e != nil {
 		return nil, e
@@ -161,6 +181,9 @@ func (l *Library) GetPreferences(ctx context.Context) (map[string]any, error) {
 	return map[string]any{"preferences": clone(r.Value)}, nil
 }
 func (l *Library) SetPreferences(ctx context.Context, p map[string]any) (map[string]any, error) {
+	if l.publicMode {
+		return nil, unsupportedSpaces()
+	}
 	for k, v := range p {
 		switch k {
 		case "theme":
@@ -215,7 +238,106 @@ func (l *Library) retirePublic(ctx context.Context, records []Record) error {
 		if r.CID == "" || key(r.URI) == "" || r.URI != "at://"+l.repo+"/"+collection(r)+"/"+key(r.URI) {
 			return invalid("invalid_source_record")
 		}
-		writes = append(writes, map[string]any{"$type": "com.atproto.repo.applyWrites#delete", "collection": collection(r), "rkey": key(r.URI), "swapRecord": r.CID})
+		writes = append(writes, map[string]any{"$type": "com.atproto.repo.applyWrites#delete", "collection": collection(r), "rkey": key(r.URI)})
 	}
-	return l.client.Call(ctx, "com.atproto.repo.applyWrites", "POST", nil, map[string]any{"repo": l.repo, "writes": writes}, nil, true)
+	return l.applyPublicSnapshot(ctx, writes)
+}
+
+func unsupportedSpaces() error {
+	return httpx.NewError(501, "spaces_unsupported", "Your PDS does not support ATProto spaces")
+}
+func spacesUnsupported(e error) bool {
+	var failure *httpx.Error
+	return errors.As(e, &failure) && failure.Code == "spaces_unsupported"
+}
+func (l *Library) publicRecord(ctx context.Context, col, k string) (*Record, error) {
+	if col == PreferencesCollection {
+		return nil, unsupportedSpaces()
+	}
+	if e := l.capturePublicCommit(ctx); e != nil {
+		return nil, e
+	}
+	var r Record
+	e := l.client.Call(ctx, "com.atproto.repo.getRecord", "GET", url.Values{"repo": {l.repo}, "collection": {col}, "rkey": {k}}, nil, &r, !l.client.Auth.SignatureVerified)
+	if errors.Is(e, pds.ErrNotFound) {
+		return nil, nil
+	}
+	if e != nil {
+		return nil, e
+	}
+	if r.URI != "at://"+l.repo+"/"+col+"/"+k || (col == Collection && !validBookmark(r)) {
+		return nil, invalid("invalid_stored_record")
+	}
+	return &r, nil
+}
+func spaceWrites(writes []map[string]any) []map[string]any {
+	out := make([]map[string]any, 0, len(writes))
+	for _, w := range writes {
+		copy := clone(w)
+		delete(copy, "swapRecord")
+		out = append(out, copy)
+	}
+	return out
+}
+func (l *Library) publicApply(ctx context.Context, writes []map[string]any) error {
+	out := make([]map[string]any, 0, len(writes))
+	for _, w := range writes {
+		if str(w, "collection") == PreferencesCollection {
+			return unsupportedSpaces()
+		}
+		copy := clone(w)
+		copy["$type"] = strings.Replace(str(w, "$type"), "com.atproto.space.applyWrites#", "com.atproto.repo.applyWrites#", 1)
+		out = append(out, copy)
+	}
+	e := l.applyPublicSnapshot(ctx, out)
+	if errors.Is(e, pds.ErrConflict) {
+		return httpx.NewError(409, "conflict", "Records changed; retry the operation")
+	}
+	return e
+}
+
+func (l *Library) publicLibraryList(ctx context.Context, col string, limit int, cursor string) (page, error) {
+	p, e := l.publicList(ctx, col, limit, cursor)
+	if e == nil && col == Collection {
+		valid := []Record{}
+		for _, r := range p.Records {
+			if validBookmark(r) {
+				valid = append(valid, r)
+			}
+		}
+		p.Records = valid
+	}
+	return p, e
+}
+
+// Capture the public revision before the first source read. Never refresh it while
+// retaining source snapshots: any intervening public mutation must fail deletion.
+func (l *Library) capturePublicCommit(ctx context.Context) error {
+	if l.publicCommit != "" {
+		return nil
+	}
+	var out struct{ CID string }
+	if e := l.client.Call(ctx, "com.atproto.sync.getLatestCommit", "GET", url.Values{"did": {l.repo}}, nil, &out, false); e != nil {
+		return e
+	}
+	if out.CID == "" {
+		return httpx.NewError(502, "missing_public_commit", "PDS did not return a public repository revision")
+	}
+	l.publicCommit = out.CID
+	return nil
+}
+func (l *Library) applyPublicSnapshot(ctx context.Context, writes []map[string]any) error {
+	if l.publicCommit == "" {
+		return httpx.NewError(502, "missing_public_commit", "Public repository revision was not captured before reading")
+	}
+	var result struct{ Commit struct{ CID string } }
+	e := l.client.Call(ctx, "com.atproto.repo.applyWrites", "POST", nil, map[string]any{"repo": l.repo, "writes": spaceWrites(writes), "swapCommit": l.publicCommit}, &result, true)
+	if e != nil {
+		return e
+	}
+	if result.Commit.CID == "" {
+		return httpx.NewError(502, "missing_public_commit", "PDS did not return the new repository revision; retry initialization")
+	}
+	l.publicCommit = result.Commit.CID
+	return nil
 }

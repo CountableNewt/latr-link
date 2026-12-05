@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/CountableNewt/latr-link/services/go-backend/internal/auth"
+	"github.com/CountableNewt/latr-link/services/go-backend/internal/httpx"
 	"io"
 	"net/http"
 	"strings"
@@ -74,6 +75,32 @@ func TestSpaceErrorMapping(t *testing.T) {
 			})})
 			if e := c.Call(context.Background(), tc.method, "GET", nil, nil, nil, false); !errors.Is(e, tc.expected) {
 				t.Fatalf("got %v", e)
+			}
+		})
+	}
+}
+
+func TestUnsupportedSpacesRequiresExplicitCapabilityError(t *testing.T) {
+	for _, tc := range []struct {
+		status      int
+		body        string
+		unsupported bool
+	}{
+		{404, `{"error":"MethodNotImplemented"}`, true},
+		{404, `{"error":"MethodNotFound"}`, true},
+		{400, `{"error":"UnknownMethod"}`, true},
+		{501, `{"error":"NotImplemented"}`, true}, {400, `{"error":"XRPCNotSupported"}`, true}, {404, `{"error":"XrpcNotSupported"}`, true}, {404, `{"error":"InvalidRequest","message":"Unknown handler"}`, true},
+		{404, `{"error":"NotFound"}`, false}, {404, `{"error":"InvalidRequest","message":"Unknown account"}`, false}, {401, `{"error":"MethodNotImplemented"}`, false}, {403, `{"error":"XRPCNotSupported"}`, false}, {503, `{"error":"ServiceUnavailable"}`, false},
+	} {
+		t.Run(tc.body, func(t *testing.T) {
+			c := New(auth.Context{PDSEndpoint: "https://pds.test"}, &http.Client{Transport: transport(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+			})})
+			e := c.Call(context.Background(), "com.atproto.space.getRecord", "GET", nil, nil, nil, false)
+			var failure *httpx.Error
+			unsupported := errors.As(e, &failure) && failure.Code == "spaces_unsupported"
+			if unsupported != tc.unsupported {
+				t.Fatalf("error=%v unsupported=%v", e, unsupported)
 			}
 		})
 	}

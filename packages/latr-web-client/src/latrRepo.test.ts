@@ -1,3 +1,4 @@
+import { initializeStorage } from "./storageInitialization";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 
@@ -34,7 +35,7 @@ afterEach(() => {
 function mockOAuthSession(
   handler: (url: string, init?: RequestInit) => Promise<Response>
 ): OAuthSession {
-  return {
+  const session = {
     did: "did:plc:viewer",
     fetchHandler: handler,
     getTokenInfo: async () => ({
@@ -61,10 +62,14 @@ function mockOAuthSession(
       },
     },
   } as unknown as OAuthSession;
+  // These facade tests start with an initialized account. Bootstrap ordering and
+  // failures are exercised separately in storageInitialization.test.ts.
+  void initializeStorage(session, async () => ({ ok: true, skippedConflict: 0, storage: "space" }));
+  return session;
 }
 
 describe("LatrRepo Gateway Facade", () => {
-  test("listSavedItems synchronizes private metadata without reimporting public records", async () => {
+  test("initialized listSavedItems synchronizes private metadata without restarting migration", async () => {
     const calls: string[] = [];
     globalThis.fetch = (async (url, init) => {
       calls.push(`${init?.method ?? "GET"} ${url}`);
@@ -125,7 +130,7 @@ describe("LatrRepo Gateway Facade", () => {
     expect(syncIndex).toBeLessThan(listIndex);
   });
 
-  test("listSavedItems skips migrate when lexicon migration already completed", async () => {
+  test("listSavedItems reads normally after account storage initialization", async () => {
     markLexiconMigrationComplete("did:plc:viewer");
     const calls: string[] = [];
     globalThis.fetch = (async (url, init) => {

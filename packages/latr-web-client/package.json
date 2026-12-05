@@ -14,7 +14,8 @@
     "./resolveSaveInput": "./src/resolveSaveInput.ts",
     "./latrRepo": "./src/latrRepo.ts",
     "./saveCurrentUrl": "./src/saveCurrentUrl.ts",
-    "./preferencesSync": "./src/preferencesSync.ts"
+    "./preferencesSync": "./src/preferencesSync.ts",
+    "./authorizationScopes": "./src/authorizationScopes.ts"
   },
   "scripts": {
     "build": "node -e \"process.exit(0)\"",

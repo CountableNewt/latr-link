@@ -1,5 +1,6 @@
 /** Account-scoped preference cache and outbox. Tokens and device settings never enter it. */
 export type Preferences = { theme: "system" | "light" | "dark"; font: "sans" | "serif" | "mono"; boldText: boolean };
+export const LOCAL_PREFERENCES = Symbol("local preferences on unsupported PDS");
 export const defaultPreferences: Preferences = { theme: "system", font: "sans", boldText: false };
 export function preferenceFields(value: unknown): Partial<Preferences> {
   if (!value || typeof value !== "object") return {};
@@ -14,9 +15,10 @@ type Storage = Pick<globalThis.Storage, "getItem" | "setItem">;
 type Transport = { load(): Promise<unknown>; save(patch: Partial<Preferences>): Promise<unknown> };
 export class PreferencesSync {
   value: Preferences = { ...defaultPreferences };
-  status: "loading" | "saved" | "pending" | "error" = "loading";
+  status: "local" | "loading" | "saved" | "pending" | "error" = "loading";
   private pending: Partial<Preferences> = {};
   private ready = false;
+  private localOnly = false;
   private inFlight: Partial<Preferences> = {};
   private active = true;
   private running?: Promise<void>;
@@ -42,12 +44,13 @@ export class PreferencesSync {
     if (!this.active) return;
     this.pending = { ...this.pending, ...preferenceFields(patch) };
     this.value = { ...this.value, ...this.pending };
-    this.status = "pending";
+    this.status = this.localOnly ? "local" : "pending";
     this.publish();
     void this.refresh();
   }
   refresh(): Promise<void> {
     if (!this.active) return Promise.resolve();
+    if (this.localOnly) return Promise.resolve();
     if (this.running) return this.running;
     this.ready = false;
     this.running = this.run().finally(() => { this.running = undefined; });
@@ -58,6 +61,13 @@ export class PreferencesSync {
       if (!this.ready) {
         const remote = await this.transport.load();
         if (!this.active) return;
+        if (remote === LOCAL_PREFERENCES) {
+          this.localOnly = true;
+          this.status = "local";
+          this.pending = {};
+          this.publish();
+          return;
+        }
         if (remote == null) this.pending = { ...this.value, ...this.pending };
         this.value = { ...defaultPreferences, ...preferenceFields(remote), ...this.pending };
         this.ready = true;

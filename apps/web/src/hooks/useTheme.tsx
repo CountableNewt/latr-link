@@ -26,8 +26,8 @@ import {
 } from "@/lib/theme";
 
 import { useAuth } from "@/hooks/useAuth";
-import { latrGatewayJson } from "latr-web-client/latrGatewayClient";
-import { PreferencesSync, type Preferences } from "latr-web-client/preferencesSync";
+import { LatrGatewayError, latrGatewayJson } from "latr-web-client/latrGatewayClient";
+import { LOCAL_PREFERENCES, PreferencesSync, type Preferences } from "latr-web-client/preferencesSync";
 
 type ThemeContextValue = {
   syncStatus: "local" | "loading" | "saved" | "pending" | "error";
@@ -146,7 +146,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     let storage: Storage | undefined;
     try { storage = window.localStorage; } catch { /* Use in-memory sync. */ }
     const controller = new PreferencesSync(session.did, storage, {
-      load: async () => (await latrGatewayJson<{ preferences: unknown }>(oauth, "/xrpc/link.latr.preferences.getPreferences")).preferences,
+      load: async () => {
+        try { return (await latrGatewayJson<{ preferences: unknown }>(oauth, "/xrpc/link.latr.preferences.getPreferences")).preferences; }
+        catch (error) {
+          if (error instanceof LatrGatewayError && error.code === "SpacesUnsupported") return LOCAL_PREFERENCES;
+          throw error;
+        }
+      },
       save: async (preferences) => (await latrGatewayJson<{ preferences: unknown }>(oauth, "/xrpc/link.latr.preferences.setPreferences", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ preferences }),
       })).preferences,
