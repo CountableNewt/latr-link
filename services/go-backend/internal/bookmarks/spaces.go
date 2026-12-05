@@ -2,6 +2,7 @@ package bookmarks
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"github.com/CountableNewt/latr-link/services/go-backend/internal/httpx"
@@ -76,7 +77,14 @@ func (l *Library) CopyPublic(ctx context.Context, limit int, cursor string) (map
 	if probeError != nil {
 		return nil, probeError
 	}
-	p, e := l.publicList(ctx, Collection, bound(limit, 25), cursor)
+	phase, repoCursor, e := migrationCursor(cursor)
+	if e != nil {
+		return nil, e
+	}
+	if phase == "metadata" {
+		return l.copyOrphanMetadata(ctx, bound(limit, 25), repoCursor)
+	}
+	p, e := l.publicList(ctx, Collection, bound(limit, 25), repoCursor)
 	if e != nil {
 		return nil, e
 	}
@@ -163,7 +171,9 @@ func (l *Library) CopyPublic(ctx context.Context, limit int, cursor string) (map
 		out[field] = out[field].(int) + 1
 	}
 	if p.Cursor != "" {
-		out["cursor"] = p.Cursor
+		out["cursor"] = encodeMigrationCursor("bookmarks", p.Cursor)
+	} else {
+		out["cursor"] = encodeMigrationCursor("metadata", "")
 	}
 	return out, nil
 }
@@ -340,4 +350,100 @@ func (l *Library) applyPublicSnapshot(ctx context.Context, writes []map[string]a
 	}
 	l.publicCommit = result.Commit.CID
 	return nil
+}
+
+func migrationCursor(cursor string) (phase, repoCursor string, e error) {
+	if cursor == "" {
+		return "bookmarks", "", nil
+	}
+	parts := strings.SplitN(cursor, ":", 3)
+	if len(parts) != 3 || parts[0] != "v1" || (parts[1] != "b" && parts[1] != "m") {
+		return "", "", invalid("invalid_space_migration_cursor")
+	}
+	decoded, e := base64.RawURLEncoding.DecodeString(parts[2])
+	if e != nil {
+		return "", "", invalid("invalid_space_migration_cursor")
+	}
+	phase = "bookmarks"
+	if parts[1] == "m" {
+		phase = "metadata"
+	}
+	return phase, string(decoded), nil
+}
+func encodeMigrationCursor(phase, cursor string) string {
+	kind := "b"
+	if phase == "metadata" {
+		kind = "m"
+	}
+	return "v1:" + kind + ":" + base64.RawURLEncoding.EncodeToString([]byte(cursor))
+}
+
+// Metadata without a public bookmark still belongs to the account. Move it intact,
+// rather than treating completion of the bookmark collection as completion of all data.
+func (l *Library) copyOrphanMetadata(ctx context.Context, limit int, cursor string) (map[string]any, error) {
+	p, e := l.publicList(ctx, MetadataCollection, limit, cursor)
+	if e != nil {
+		return nil, e
+	}
+	out := map[string]any{"ok": true, "scanned": len(p.Records), "copied": 0, "reused": 0, "skippedConflict": 0, "retired": 0, "storage": "space"}
+	for _, source := range p.Records {
+		conflict := func() { out["skippedConflict"] = out["skippedConflict"].(int) + 1 }
+		k := key(source.URI)
+		if k == "" || str(source.Value, "$type") != MetadataCollection || str(source.Value, "bookmarkUri") != "at://"+l.repo+"/"+Collection+"/"+k {
+			conflict()
+			continue
+		}
+		bookmark, e := l.publicRecord(ctx, Collection, k)
+		if e != nil {
+			return nil, e
+		}
+		if bookmark != nil {
+			conflict()
+			continue
+		}
+		value := clone(source.Value)
+		value["bookmarkUri"] = l.uri(Collection, k)
+		existing, e := l.record(ctx, MetadataCollection, k)
+		if e != nil {
+			return nil, e
+		}
+		if existing != nil && !recordsEqual(existing.Value, value) {
+			conflict()
+			continue
+		}
+		if existing == nil {
+			if e = l.apply(ctx, []map[string]any{write(MetadataCollection, k, value, nil)}); e != nil {
+				if migrationConflict(e) {
+					conflict()
+					continue
+				}
+				return nil, e
+			}
+		}
+		copied, e := l.record(ctx, MetadataCollection, k)
+		if e != nil {
+			return nil, e
+		}
+		if copied == nil || !recordsEqual(copied.Value, value) {
+			conflict()
+			continue
+		}
+		if e = l.retirePublic(ctx, []Record{source}); e != nil {
+			if migrationConflict(e) {
+				conflict()
+				continue
+			}
+			return nil, e
+		}
+		out["retired"] = out["retired"].(int) + 1
+		field := "copied"
+		if existing != nil {
+			field = "reused"
+		}
+		out[field] = out[field].(int) + 1
+	}
+	if p.Cursor != "" {
+		out["cursor"] = encodeMigrationCursor("metadata", p.Cursor)
+	}
+	return out, nil
 }

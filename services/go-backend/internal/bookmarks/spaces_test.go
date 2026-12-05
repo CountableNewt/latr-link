@@ -221,3 +221,79 @@ func TestPublicFallbackConcurrentMutationRejectsStaleUpdate(t *testing.T) {
 		t.Fatal("stale snapshot refreshed or original overwritten")
 	}
 }
+
+func TestOrphanMetadataMovesCompleteUnknownValueBeforeDeleting(t *testing.T) {
+	source := publicRecord(rec(MetadataCollection, "orphan", metadata("at://did:plc:test/"+Collection+"/orphan", "https://example.com", "archived")))
+	source.Value["future"] = map[string]any{"nested": "preserved"}
+	source.Value["note"] = "keep this"
+	f := fixture(source)
+	l := f.library()
+	first, e := l.CopyPublic(context.Background(), 25, "")
+	if e != nil || first["cursor"] != "v1:m:" {
+		t.Fatalf("missing metadata phase %#v %v", first, e)
+	}
+	out, e := l.CopyPublic(context.Background(), 25, first["cursor"].(string))
+	if e != nil || out["retired"] != 1 || out["copied"] != 1 || out["cursor"] != nil {
+		t.Fatalf("orphan move %#v %v", out, e)
+	}
+	target := f.records[l.uri(MetadataCollection, "orphan")]
+	if target.Value["future"] == nil || target.Value["note"] != "keep this" || target.Value["bookmarkUri"] != l.uri(Collection, "orphan") || f.records[source.URI].URI != "" {
+		t.Fatal("orphan data lost", target)
+	}
+}
+func TestMetadataPhaseNeverSeparatesConflictingPublicPair(t *testing.T) {
+	b := publicRecord(rec(Collection, "one", map[string]any{"subject": "https://example.com"}))
+	m := publicRecord(rec(MetadataCollection, "one", metadata(b.URI, "https://example.com", "archived")))
+	f := fixture(b, m)
+	out, e := f.library().CopyPublic(context.Background(), 25, "v1:m:")
+	if e != nil || out["skippedConflict"] != 1 || out["retired"] != 0 || len(f.records) != 2 || len(f.writes) != 0 || len(f.retirements) != 0 {
+		t.Fatalf("split pair %#v %v", out, e)
+	}
+}
+func TestMigrationCursorPagesBothCollectionsWithoutFalseCompletion(t *testing.T) {
+	b1 := publicRecord(rec(Collection, "a", map[string]any{"subject": "https://a.example"}))
+	b2 := publicRecord(rec(Collection, "b", map[string]any{"subject": "https://b.example"}))
+	m1 := publicRecord(rec(MetadataCollection, "x", metadata("at://did:plc:test/"+Collection+"/x", "https://x.example", "unread")))
+	m2 := publicRecord(rec(MetadataCollection, "y", metadata("at://did:plc:test/"+Collection+"/y", "https://y.example", "archived")))
+	f := fixture(b1, b2, m1, m2)
+	cursor := ""
+	retired := 0
+	phases := []string{}
+	for i := 0; i < 5; i++ {
+		out, e := f.library().CopyPublic(context.Background(), 1, cursor)
+		if e != nil {
+			t.Fatal(e)
+		}
+		retired += out["retired"].(int)
+		next, _ := out["cursor"].(string)
+		if next == "" {
+			if i != 3 {
+				t.Fatal("unexpected completion", i, out)
+			}
+			break
+		}
+		phase, _, e := migrationCursor(next)
+		if e != nil {
+			t.Fatal(e)
+		}
+		phases = append(phases, phase)
+		cursor = next
+	}
+	if retired != 4 || len(phases) != 3 || phases[0] != "bookmarks" || phases[1] != "metadata" || phases[2] != "metadata" {
+		t.Fatal("incomplete bounded phases", retired, phases)
+	}
+	for uri := range f.records {
+		if strings.HasPrefix(uri, "at://") {
+			t.Fatal("left public personal data", uri)
+		}
+	}
+}
+func TestOrphanDestinationConflictRetainsPublicMetadata(t *testing.T) {
+	source := publicRecord(rec(MetadataCollection, "orphan", metadata("at://did:plc:test/"+Collection+"/orphan", "https://example.com", "archived")))
+	dest := rec(MetadataCollection, "orphan", metadata("at:space/did:plc:test/link.latr.personal/self/did:plc:test/"+Collection+"/orphan", "https://example.com", "unread"))
+	f := fixture(source, dest)
+	out, e := f.library().CopyPublic(context.Background(), 25, "v1:m:")
+	if e != nil || out["skippedConflict"] != 1 || len(f.retirements) != 0 || len(f.records) != 2 {
+		t.Fatalf("orphan conflict %#v %v", out, e)
+	}
+}
