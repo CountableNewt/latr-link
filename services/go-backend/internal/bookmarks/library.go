@@ -10,6 +10,7 @@ import (
 	"github.com/CountableNewt/latr-link/services/go-backend/internal/httpx"
 	"github.com/CountableNewt/latr-link/services/go-backend/internal/pds"
 	"github.com/rivo/uniseg"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -189,7 +190,8 @@ func (l *Library) list(ctx context.Context, col string, limit int, cursor string
 	p.Cursor = response.Cursor
 	for _, r := range response.Records {
 		if r.Collection != col || r.Rkey == "" {
-			return page{}, invalid("invalid_stored_record")
+			slog.WarnContext(ctx, "PDS space list record identity mismatch", "collection", col, "returned_collection", r.Collection, "has_rkey", r.Rkey != "", "has_cid", r.CID != "")
+			return page{}, httpx.NewError(502, "invalid_stored_record", "PDS space list response has an unexpected collection or missing record key")
 		}
 		p.Records = append(p.Records, Record{URI: l.uri(r.Collection, r.Rkey), CID: r.CID, Value: r.Value})
 	}
@@ -241,7 +243,8 @@ func (l *Library) record(ctx context.Context, col, k string) (*Record, error) {
 		return nil, nil
 	}
 	if e == nil && r.URI != l.uri(col, k) {
-		return nil, invalid("invalid_stored_record")
+		slog.WarnContext(ctx, "PDS space get record identity mismatch", "collection", col, "expected_uri", l.uri(col, k), "returned_uri", r.URI, "has_cid", r.CID != "", "has_value", r.Value != nil)
+		return nil, httpx.NewError(502, "invalid_stored_record", "PDS space record response does not match the requested record address")
 	}
 	if e == nil && col == Collection && !validBookmark(r) {
 		return nil, httpx.NewError(502, "invalid_stored_record", "Stored bookmark is malformed")
