@@ -60,6 +60,9 @@ class SecureVault(context: Context, namespace: String = "oauth-encrypted") {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, encryptionKey(), GCMParameterSpec(128, bytes.copyOfRange(0, 12))) }
         return JSONObject(String(cipher.doFinal(bytes.copyOfRange(12, bytes.size))))
     }
+    @Synchronized fun removeMatching(name: String, revision: String?) {
+        if (get(name)?.text("revision") == revision) put(name, null)
+    }
     fun createSigningKey(): String {
         val alias = "latr.dpop.${UUID.randomUUID()}"
         KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore").apply {

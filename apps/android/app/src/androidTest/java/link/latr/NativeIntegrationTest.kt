@@ -62,4 +62,14 @@ class NativeIntegrationTest {
             assertEquals(64, java.util.Base64.getUrlDecoder().decode(first.split('.')[2]).size)
         } finally { vault.deleteKey(key) }
     }
+    @Test fun preferenceAcknowledgmentCannotRemoveNewerQueuedEdit() {
+        val vault = SecureVault(context, "preferences-ack-${UUID.randomUUID()}")
+        vault.put("pending", JSONObject().put("revision", "first").put("font", "serif"))
+        vault.put("pending", JSONObject().put("revision", "second").put("font", "mono"))
+        vault.removeMatching("pending", "first")
+        assertEquals("mono", vault.get("pending")!!.getString("font"))
+        vault.removeMatching("pending", "second")
+        assertNull(vault.get("pending"))
+    }
+
 }

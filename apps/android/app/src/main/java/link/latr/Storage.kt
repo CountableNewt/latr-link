@@ -70,7 +70,7 @@ class Settings(private val context: Context) {
             val revision = pending.text("revision")
             val wire = JSONObject(pending.toString()).apply { remove("revision") }
             auth.gatewayForAccount(did, "setPreferences", "POST", JSONObject().put("preferences", wire))
-            if (auth.vault.get("appearance-pending-$did")?.text("revision") == revision) auth.vault.put("appearance-pending-$did", null)
+            auth.vault.removeMatching("appearance-pending-$did", revision)
             pending = auth.vault.get("appearance-pending-$did")
         }
         val response = auth.gatewayForAccount(did, "getPreferences")
