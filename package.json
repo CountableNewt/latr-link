@@ -15,7 +15,7 @@
     "turbo": "latest"
   },
   "dependencies": {
-    "latr-packages": "github:CountableNewt/latr-packages#e959a47750a50de0f50a8b40820a027328ebf37d"
+    "latr-packages": "github:CountableNewt/latr-packages#f413cd58a13e981bc04e06fa523042261d66e7c9"
   },
   "packageManager": "bun@1.3.14"
 }

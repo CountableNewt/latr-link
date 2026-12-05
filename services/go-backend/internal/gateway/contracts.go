@@ -97,6 +97,10 @@ func input(r *http.Request, c contract) (map[string]any, error) {
 					return nil, invalid("Invalid " + k)
 				}
 			}
+		case "unknown", "object":
+			if _, yes := v.(map[string]any); !yes {
+				return nil, invalid("Invalid " + k)
+			}
 		case "integer":
 			n, yes := v.(float64)
 			if !yes || n != float64(int(n)) || f.Min != 0 && n < float64(f.Min) || f.Max != 0 && n > float64(f.Max) {

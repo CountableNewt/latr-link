@@ -143,7 +143,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			respondError(w, r, httpx.NewError(404, "xrpc_not_supported", "XRPC method is not supported"))
 			return
 		}
-		if c.Verb != r.Method {
+		if c.Verb != r.Method && !(strings.TrimPrefix(path, "/xrpc/") == "link.latr.bookmarks.setState" && r.Method == "PATCH") {
 			w.Header().Set("Allow", c.Verb)
 			respondError(w, r, httpx.NewError(405, "invalid_request", "XRPC method was invoked with the wrong HTTP verb"))
 			return
@@ -179,6 +179,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	library := bookmarks.New(viewer, s.HTTP)
 	var out any
 	switch strings.TrimPrefix(path, "/xrpc/") {
+	case "link.latr.preferences.getPreferences":
+		out, err = library.GetPreferences(ctx)
+	case "link.latr.preferences.setPreferences":
+		preferences, _ := in["preferences"].(map[string]any)
+		out, err = library.SetPreferences(ctx, preferences)
+	case "link.latr.spaces.migratePublic":
+		out, err = library.CopyPublic(ctx, num(in, "limit", 25), str(in, "cursor"))
 	case "link.latr.bookmarks.listBookmarks":
 		out, err = library.List(ctx, num(in, "limit", 50), str(in, "cursor"), str(in, "tag"))
 	case "link.latr.bookmarks.listTags":

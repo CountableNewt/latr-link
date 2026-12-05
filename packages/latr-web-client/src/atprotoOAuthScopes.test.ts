@@ -11,8 +11,9 @@ describe("LATR_ATPROTO_OAUTH_SCOPES", () => {
   test("requests only the repository mutations used by L@tr", () => {
     expect(LATR_ATPROTO_OAUTH_SCOPES).toEqual([
       "atproto",
-      "repo:community.lexicon.bookmarks.bookmark?action=create&action=update&action=delete",
-      "include:link.latr.authFull",
+      "space:link.latr.personal?manage=create&collection=community.lexicon.bookmarks.bookmark&collection=link.latr.bookmarks.metadata&collection=link.latr.actor.preferences",
+      "repo:community.lexicon.bookmarks.bookmark?action=delete",
+      "repo:link.latr.bookmarks.metadata?action=delete",
       "repo:link.latr.saved.external?action=delete",
       "repo:link.latr.saved.item?action=delete",
       "repo:com.latr.saved.external?action=delete",
@@ -37,6 +38,7 @@ describe("LATR_ATPROTO_OAUTH_SCOPES", () => {
     const scope = LATR_ATPROTO_OAUTH_SCOPES.join(" ");
     expect(scope).not.toContain("transition:generic");
     expect(scope).not.toContain("repo:*");
-    expect(scope).not.toContain("repo:link.latr.bookmarks.metadata");
+    expect(scope).toContain("repo:link.latr.bookmarks.metadata?action=delete");
+    expect(scope).not.toMatch(/repo:[^ ]+action=(create|update)/);
   });
 });

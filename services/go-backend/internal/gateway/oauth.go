@@ -19,7 +19,7 @@ func (s *Server) oauthMetadata(w http.ResponseWriter, r *http.Request) {
 	if redirect == "" {
 		redirect = origin
 	}
-	scope := "atproto repo:community.lexicon.bookmarks.bookmark?action=create&action=update&action=delete include:link.latr.authFull repo:link.latr.saved.external?action=delete repo:link.latr.saved.item?action=delete repo:com.latr.saved.external?action=delete repo:com.latr.saved.item?action=delete"
+	scope := "atproto space:link.latr.personal?manage=create&collection=community.lexicon.bookmarks.bookmark&collection=link.latr.bookmarks.metadata&collection=link.latr.actor.preferences repo:community.lexicon.bookmarks.bookmark?action=delete repo:link.latr.bookmarks.metadata?action=delete repo:link.latr.saved.external?action=delete repo:link.latr.saved.item?action=delete repo:com.latr.saved.external?action=delete repo:com.latr.saved.item?action=delete"
 	name, callback := "L@tr.link", "/callback"
 	if path == "/oauth/extension-client-metadata.json" {
 		name += " Extension"

@@ -1,7 +1,6 @@
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import {
   bookmarkUpstreamProofPlanForGatewayRequest,
-  createBookmarkMigrationRequestBody,
   createUpstreamDpopProof,
   LATR_UPSTREAM_DPOP_HEADER,
 } from "latr-packages/gateway-client";
@@ -131,7 +130,8 @@ export async function latrGatewayFetch(
       LATR_XRPC.saveBookmark, LATR_XRPC.setBookmarkTags, LATR_XRPC.renameBookmarkTag,
       LATR_XRPC.deleteBookmarkTag, LATR_XRPC.syncBookmarkMetadata, LATR_XRPC.setBookmarkState,
       LATR_XRPC.deleteBookmark, LATR_XRPC.migrateBookmarks, LATR_XRPC.getOpenGraph,
-      LATR_XRPC.resolveUrl, LATR_XRPC.authProbe].map(latrXrpcPath),
+      LATR_XRPC.resolveUrl, LATR_XRPC.authProbe, LATR_XRPC.getPreferences,
+      LATR_XRPC.setPreferences, LATR_XRPC.migratePublic].map(latrXrpcPath),
   ]);
   if (!supportedPaths.has(pathOnly)) {
     throw new Error("Unsupported L@tr gateway endpoint; use the bookmarks XRPC API");
@@ -166,11 +166,10 @@ export async function latrGatewayFetch(
     const parsed = typeof requestBody === "string"
       ? JSON.parse(requestBody) as Record<string, unknown>
       : {};
-    requestBody = await createBookmarkMigrationRequestBody(
-      oauthSession,
-      parsed,
-      proofOptions
+    const upstreamDpopProof = await createChainedUpstreamDpopProofPool(
+      oauthSession, [...bookmarkProofPlan.specs], proofOptions
     );
+    requestBody = JSON.stringify({ ...parsed, upstreamDpopProof });
     upstreamHeaders["Content-Type"] = "application/json";
   } else if (bookmarkProofPlan?.transport === "header") {
     upstreamHeaders[LATR_UPSTREAM_DPOP_HEADER] =

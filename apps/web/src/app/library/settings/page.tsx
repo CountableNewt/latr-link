@@ -10,6 +10,7 @@ import {
   Bold,
   type LucideIcon,
 } from "lucide-react";
+import { latrGatewayJson } from "latr-web-client/latrGatewayClient";
 import { useRouter } from "next/navigation";
 import type { CSSProperties } from "react";
 import { useEffect, useState } from "react";
@@ -83,11 +84,12 @@ function computedLabel(computedTheme: "light" | "dark") {
 }
 
 export default function SettingsPage() {
-  const { session, isLoading } = useAuth();
+  const { session, isLoading, getOAuthSession } = useAuth();
   const router = useRouter();
   const repo = useLatrRepo();
   const {
     preference,
+    syncStatus,
     computedTheme,
     setPreference,
     fontPreference,
@@ -104,6 +106,36 @@ export default function SettingsPage() {
     }
   }, [isLoading, session, router]);
 
+  const [moving, setMoving] = useState(false);
+  async function movePublicLibrary() {
+    const oauth = getOAuthSession();
+    if (!oauth || moving) return;
+    setMoving(true);
+    setMessage("Moving public bookmarks into your personal space…");
+    try {
+      let cursor: string | undefined;
+      let conflicts = 0;
+      const seen = new Set<string>();
+      for (const route of ["/xrpc/link.latr.spaces.migratePublic", "/xrpc/link.latr.bookmarks.migrateLegacy"]) {
+        cursor = undefined;
+        seen.clear();
+        do {
+          const result: { cursor?: string; skippedConflict: number } = await latrGatewayJson<{ cursor?: string; skippedConflict: number }>(oauth, route, {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ limit: 25, ...(cursor ? { cursor } : {}) }),
+          });
+          conflicts += result.skippedConflict;
+          cursor = result.cursor;
+          if (cursor && seen.has(cursor)) throw new Error("Migration stopped because the server repeated a cursor. You can retry safely.");
+          if (cursor) seen.add(cursor);
+        } while (cursor);
+      }
+      setMessage(conflicts ? `Move finished with ${conflicts} conflicting records left unchanged. Conflicting public originals are retained.` : "Bookmarks moved into your personal space. Verified public originals have been removed.");
+      router.refresh();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Move failed. You can retry safely.");
+    } finally { setMoving(false); }
+  }
+
   async function exportJson() {
     if (!repo && !demoMode) return;
     setMessage(null);
@@ -113,10 +145,12 @@ export default function SettingsPage() {
       const payload = {
         exportedAt: new Date().toISOString(),
         did,
+        preferences: { theme: preference, font: fontPreference, boldText },
         savedItems: items.map((r) => ({
           uri: r.uri,
           cid: r.cid,
           value: r.value,
+          metadataRecord: r.metadataRecord,
         })),
       };
       const blob = new Blob([JSON.stringify(payload, null, 2)], {
@@ -138,6 +172,13 @@ export default function SettingsPage() {
   return (
     <main className="h-full overflow-y-auto overscroll-contain">
       <div className="mx-auto w-full max-w-[760px] px-4 pb-6 pt-2 sm:px-6 lg:px-8">
+        <section className="my-4 rounded-lg border border-border p-4" aria-label="Personal space">
+          <h2 className="font-medium">Personal space</h2>
+          <p className="mt-2 text-sm text-muted-foreground">Your bookmarks, reading state, and appearance preferences sync through your ATProto personal space. Existing sessions need a fresh sign-in to grant access.</p>
+          <p role="status" className="mt-2 text-sm text-muted-foreground">{demoMode ? "Demo preferences stay on this device." : syncStatus === "saved" ? "Preferences synced." : syncStatus === "error" ? "Preferences could not sync. Your changes are kept on this device and will retry when you return online." : syncStatus === "pending" ? "Saving preferences…" : "Loading preferences…"}</p>
+          <p className="mt-2 text-sm text-muted-foreground">Move your existing public bookmarks and reading metadata into this space. Public originals are deleted after their copies are verified. Previously published copies may still exist elsewhere.</p>
+          <Button className="mt-3" variant="outline" onClick={movePublicLibrary} disabled={moving || demoMode}>{moving ? "Moving…" : "Move public and legacy bookmarks"}</Button>
+        </section>
         <header className="mb-6">
           <h1 className="text-3xl font-semibold leading-tight text-foreground">
             Settings

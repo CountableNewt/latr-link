@@ -38,7 +38,7 @@ var contracts = map[string]contract{
 		"subject": {Kind: "string", Required: true, Length: 8192, Graphemes: 2048},
 		"tags":    {Kind: "array", Required: false, Length: 100},
 	}},
-	"link.latr.bookmarks.setState": {Verb: "PATCH", Fields: map[string]field{
+	"link.latr.bookmarks.setState": {Verb: "POST", Fields: map[string]field{
 		"bookmarkUri": {Kind: "string", Required: true, Length: 8192, Graphemes: 2048},
 		"state":       {Kind: "string", Required: true, Length: 16, Graphemes: 16, Enum: []string{"unread", "archived"}},
 	}},
@@ -53,7 +53,16 @@ var contracts = map[string]contract{
 	"link.latr.discovery.resolveUrl": {Verb: "GET", Fields: map[string]field{
 		"url": {Kind: "string", Required: true, Length: 8192, Graphemes: 2048},
 	}},
+	"link.latr.preferences.getPreferences": {Verb: "GET", Fields: map[string]field{}},
+	"link.latr.preferences.setPreferences": {Verb: "POST", Fields: map[string]field{
+		"preferences": {Kind: "unknown", Required: true},
+	}},
 	"link.latr.preview.getOpenGraph": {Verb: "GET", Fields: map[string]field{
 		"url": {Kind: "string", Required: true, Length: 8192, Graphemes: 2048},
+	}},
+	"link.latr.spaces.migratePublic": {Verb: "POST", Fields: map[string]field{
+		"cursor":            {Kind: "string", Required: false, Length: 2048},
+		"limit":             {Kind: "integer", Required: false, Min: 1, Max: 25, Default: 25},
+		"upstreamDpopProof": {Kind: "string", Required: false, Length: 524288},
 	}},
 }

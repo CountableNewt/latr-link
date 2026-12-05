@@ -175,14 +175,14 @@ func TestAuthenticatedListsRemainViewerScoped(t *testing.T) {
 		if !required {
 			t.Fatal("public gateway skipped internal client policy")
 		}
-		return auth.Context{DID: r.Header.Get("X-Test-Viewer"), PDSEndpoint: "https://pds.example", SignatureVerified: true}, nil
+		return auth.Context{DID: r.Header.Get("X-Test-Viewer"), PDSEndpoint: "https://pds.example", SignatureVerified: true, UpstreamProofs: spaceListProofs()}, nil
 	})}
 	s.HTTP = &http.Client{Transport: fakeTransport(func(r *http.Request) (*http.Response, error) {
 		repo := r.URL.Query().Get("repo")
 		seen = append(seen, repo)
 		records := []any{}
 		if r.URL.Query().Get("collection") == bookmarks.Collection {
-			records = append(records, map[string]any{"uri": "at://" + repo + "/" + bookmarks.Collection + "/key", "cid": "cid", "value": map[string]any{"$type": bookmarks.Collection, "subject": "https://example.com/" + repo, "createdAt": "2026-01-01T00:00:00Z"}})
+			records = append(records, map[string]any{"collection": bookmarks.Collection, "rkey": "key", "cid": "cid", "value": map[string]any{"$type": bookmarks.Collection, "subject": "https://example.com/" + repo, "createdAt": "2026-01-01T00:00:00Z"}})
 		}
 		return jsonHTTP(200, map[string]any{"records": records}), nil
 	})}
@@ -191,7 +191,7 @@ func TestAuthenticatedListsRemainViewerScoped(t *testing.T) {
 		req.Header.Set("X-Test-Viewer", did)
 		rr := httptest.NewRecorder()
 		s.ServeHTTP(rr, req)
-		if rr.Code != 200 || !strings.Contains(rr.Body.String(), "at://"+did+"/") {
+		if rr.Code != 200 || !strings.Contains(rr.Body.String(), "at:space/"+did+"/") {
 			t.Fatalf("viewer %s: %d %s", did, rr.Code, rr.Body.String())
 		}
 		other := "did:plc:alice"
@@ -212,7 +212,9 @@ func TestMetadataCacheHitAvoidsNetworkAndKeepsPrivateCaching(t *testing.T) {
 		t.Fatal("cached metadata made network request")
 		return nil, nil
 	})}
-	s := &Server{Kind: "metadata", State: &fakeState{previews: map[string]map[string]any{subject: {"title": "Cached title"}}}, HTTP: client, Metadata: metadata.New(client), Auth: fakeAuthentication(func(*http.Request, bool) (auth.Context, error) { return auth.Context{SignatureVerified: true}, nil })}
+	s := &Server{Kind: "metadata", State: &fakeState{previews: map[string]map[string]any{subject: {"title": "Cached title"}}}, HTTP: client, Metadata: metadata.New(client), Auth: fakeAuthentication(func(*http.Request, bool) (auth.Context, error) {
+		return auth.Context{SignatureVerified: true, UpstreamProofs: spaceListProofs()}, nil
+	})}
 	rr := request(t, s, "GET", "/xrpc/link.latr.preview.getOpenGraph?url="+url.QueryEscape(subject), "")
 	if rr.Code != 200 || !strings.Contains(rr.Body.String(), "Cached title") || rr.Header().Get("Cache-Control") != "private, no-store" {
 		t.Fatalf("%d %s", rr.Code, rr.Body.String())
@@ -277,12 +279,12 @@ func TestInternalClientsAcceptOnlyConfiguredCredentials(t *testing.T) {
 func TestProbeCountsBookmarkedRecords(t *testing.T) {
 	did := "did:plc:one"
 	s := &Server{Kind: "gateway", Auth: fakeAuthentication(func(*http.Request, bool) (auth.Context, error) {
-		return auth.Context{DID: did, PDSEndpoint: "https://pds.example", ClientID: "latr-link-web", SignatureVerified: true}, nil
+		return auth.Context{DID: did, PDSEndpoint: "https://pds.example", ClientID: "latr-link-web", SignatureVerified: true, UpstreamProofs: spaceListProofs()}, nil
 	})}
 	s.HTTP = &http.Client{Transport: fakeTransport(func(r *http.Request) (*http.Response, error) {
 		records := []any{}
 		if r.URL.Query().Get("collection") == bookmarks.Collection {
-			records = append(records, map[string]any{"uri": "at://" + did + "/" + bookmarks.Collection + "/key", "cid": "cid", "value": map[string]any{"$type": bookmarks.Collection, "subject": "https://example.com/article", "createdAt": "2026-01-01T00:00:00Z"}})
+			records = append(records, map[string]any{"collection": bookmarks.Collection, "rkey": "key", "cid": "cid", "value": map[string]any{"$type": bookmarks.Collection, "subject": "https://example.com/article", "createdAt": "2026-01-01T00:00:00Z"}})
 		}
 		return jsonHTTP(200, map[string]any{"records": records}), nil
 	})}
@@ -309,4 +311,8 @@ func TestProbeCannotAttestUnverifiedTokenWithoutUpstreamProof(t *testing.T) {
 	if rr.Code != 401 {
 		t.Fatalf("%d %s", rr.Code, rr.Body.String())
 	}
+}
+
+func spaceListProofs() *auth.ProofPool {
+	return auth.NewProofPool(strings.Repeat("a."+base64.RawURLEncoding.EncodeToString([]byte(`{"htu":"https://pds.example/xrpc/com.atproto.space.listRecords","htm":"GET"}`))+".sig,", 10))
 }

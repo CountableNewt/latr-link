@@ -137,7 +137,7 @@ describe("latrGatewayFetch upstream proofs", () => {
       }),
     });
 
-    expect(upstreamHeader.split(",")).toHaveLength(3);
+    expect(upstreamHeader.split(",")).toHaveLength(4);
   });
 
   test("tag methods use their published bounded proof plans", async () => {
@@ -171,7 +171,7 @@ describe("latrGatewayFetch upstream proofs", () => {
       body: JSON.stringify({ tag: "Reference", limit: 25 }),
     });
 
-    expect(proofCounts).toEqual([1, 4, 2, 2]);
+    expect(proofCounts).toEqual([2, 5, 3, 3]);
   });
 
   test("bookmark migration carries its published pool in the body", async () => {
@@ -203,7 +203,7 @@ describe("latrGatewayFetch upstream proofs", () => {
     expect(upstreamHeader).toBe("");
     expect(body.limit).toBe(25);
     expect(body.cursor).toBe("retry-cursor");
-    expect(body.upstreamDpopProof.split(",")).toHaveLength(90);
+    expect(body.upstreamDpopProof.split(",")).toHaveLength(366);
   });
 
   test("sends explicit gateway Authorization and DPoP headers", async () => {

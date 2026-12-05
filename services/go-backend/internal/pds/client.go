@@ -14,6 +14,9 @@ import (
 	"time"
 )
 
+var ErrSpaceNotFound = errors.New("PDS space not found")
+var ErrSpaceAlreadyExists = errors.New("PDS space already exists")
+
 var ErrConflict = errors.New("PDS record conflict")
 var ErrNotFound = errors.New("PDS record not found")
 
@@ -72,8 +75,20 @@ func (c *Client) Call(ctx context.Context, method, verb string, query url.Values
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		var failure struct{ Error, Message string }
 		_ = json.Unmarshal(raw, &failure)
-		if method == "com.atproto.repo.getRecord" && (resp.StatusCode == 404 || (resp.StatusCode == 400 && (failure.Error == "RecordNotFound" || strings.Contains(strings.ToLower(failure.Message), "could not locate record")))) {
+		if strings.HasPrefix(method, "com.atproto.space.") && (failure.Error == "MethodNotImplemented" || failure.Error == "XRPCNotSupported") {
+			return httpx.NewError(501, "spaces_unsupported", "Your PDS does not support ATProto spaces; no public records were written")
+		}
+		if strings.HasPrefix(method, "com.atproto.space.") && failure.Error == "SpaceNotFound" {
+			return ErrSpaceNotFound
+		}
+		if method == "com.atproto.space.createSpace" && failure.Error == "SpaceAlreadyExists" {
+			return ErrSpaceAlreadyExists
+		}
+		if (method == "com.atproto.repo.getRecord" || method == "com.atproto.space.getRecord") && (resp.StatusCode == 404 || (resp.StatusCode == 400 && (failure.Error == "RecordNotFound" || strings.Contains(strings.ToLower(failure.Message), "could not locate record")))) {
 			return ErrNotFound
+		}
+		if strings.HasPrefix(method, "com.atproto.space.") && failure.Error == "RecordAlreadyExists" {
+			return ErrConflict
 		}
 		if (resp.StatusCode == 400 || resp.StatusCode == 409) && strings.Contains(strings.ToLower(failure.Error+failure.Message), "swap") {
 			return ErrConflict

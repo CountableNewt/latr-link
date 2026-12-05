@@ -16,8 +16,6 @@ for path in sorted(source.glob("*.json")):
     if main.get("type") not in ("query", "procedure") or any(part in doc["id"] for part in (".developer.", ".saved.")):
         continue
     verb = "GET" if main["type"] == "query" else "POST"
-    if doc["id"] == "link.latr.bookmarks.setState":
-        verb = "PATCH"  # Existing gateway/client contract.
     schema = main.get("input", {}).get("schema", main.get("parameters", {}))
     lines.append(f'{json.dumps(doc["id"])}: {{Verb: {json.dumps(verb)}, Fields: map[string]field{{')
     for name, rule in sorted(schema.get("properties", {}).items()):
@@ -28,7 +26,7 @@ for path in sorted(source.glob("*.json")):
         if "enum" in rule:
             parts.append('Enum: []string{' + ','.join(json.dumps(x) for x in rule["enum"]) + '}')
         lines.append(f'{json.dumps(name)}: {{' + ', '.join(parts) + '},')
-    if doc["id"] == "link.latr.bookmarks.migrateLegacy":
+    if doc["id"] in ("link.latr.bookmarks.migrateLegacy", "link.latr.spaces.migratePublic") and "upstreamDpopProof" not in schema.get("properties", {}):
         lines.append('"upstreamDpopProof": {Kind: "string", Length: 1048576},')
     lines.append('}},')
 lines.append('}')

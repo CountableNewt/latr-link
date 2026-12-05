@@ -57,3 +57,24 @@ func TestSignedTokenCannotReuseGatewayProofUpstream(t *testing.T) {
 		t.Fatal("missing proof accepted")
 	}
 }
+
+func TestSpaceErrorMapping(t *testing.T) {
+	for _, tc := range []struct {
+		method, code string
+		expected     error
+	}{
+		{"com.atproto.space.getRecord", "RecordNotFound", ErrNotFound},
+		{"com.atproto.space.listRecords", "SpaceNotFound", ErrSpaceNotFound},
+		{"com.atproto.space.createSpace", "SpaceAlreadyExists", ErrSpaceAlreadyExists},
+		{"com.atproto.space.applyWrites", "RecordAlreadyExists", ErrConflict},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			c := New(auth.Context{PDSEndpoint: "https://pds.test"}, &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: 400, Body: io.NopCloser(strings.NewReader(`{"error":"` + tc.code + `"}`))}, nil
+			})})
+			if e := c.Call(context.Background(), tc.method, "GET", nil, nil, nil, false); !errors.Is(e, tc.expected) {
+				t.Fatalf("got %v", e)
+			}
+		})
+	}
+}

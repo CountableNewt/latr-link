@@ -16,26 +16,42 @@ type transport func(*http.Request) (*http.Response, error)
 func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 type fakeRepo struct {
-	records  map[string]Record
-	writes   [][]map[string]any
-	conflict bool
+	records        map[string]Record
+	writes         [][]map[string]any
+	conflict       bool
+	sourceConflict bool
+	corruptCopy    bool
+	retirements    [][]map[string]any
 }
 
 func (f *fakeRepo) library() *Library {
-	return New(auth.Context{DID: "did:plc:test", PDSEndpoint: "https://pds.example", SignatureVerified: true, UpstreamProofs: auth.NewProofPool(strings.Repeat("a."+base64.RawURLEncoding.EncodeToString([]byte(`{"htu":"https://pds.example/xrpc/com.atproto.repo.applyWrites","htm":"POST"}`))+".sig,", 100))}, &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+	proofs := ""
+	for _, spec := range []struct{ m, v string }{{"com.atproto.space.listRecords", "GET"}, {"com.atproto.space.getRecord", "GET"}, {"com.atproto.space.applyWrites", "POST"}, {"com.atproto.space.createSpace", "POST"}, {"com.atproto.repo.applyWrites", "POST"}} {
+		proofs += strings.Repeat("a."+base64.RawURLEncoding.EncodeToString([]byte(`{"htu":"https://pds.example/xrpc/`+spec.m+`","htm":"`+spec.v+`"}`))+".sig,", 100)
+	}
+	return New(auth.Context{DID: "did:plc:test", PDSEndpoint: "https://pds.example", SignatureVerified: true, UpstreamProofs: auth.NewProofPool(proofs)}, &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
 		var body any
 		status := 200
 		switch strings.TrimPrefix(r.URL.Path, "/xrpc/") {
-		case "com.atproto.repo.listRecords":
-			rs := []Record{}
+		case "com.atproto.space.createSpace":
+			body = map[string]any{}
+		case "com.atproto.repo.listRecords", "com.atproto.space.listRecords":
+			rs := []any{}
 			for _, v := range f.records {
-				if collection(v) == r.URL.Query().Get("collection") {
-					rs = append(rs, v)
+				if collection(v) == r.URL.Query().Get("collection") && strings.HasPrefix(v.URI, "at:space/") == strings.Contains(r.URL.Path, ".space.") {
+					if strings.Contains(r.URL.Path, ".space.") {
+						rs = append(rs, map[string]any{"collection": collection(v), "rkey": key(v.URI), "cid": v.CID, "value": v.Value})
+					} else {
+						rs = append(rs, v)
+					}
 				}
 			}
 			body = map[string]any{"records": rs}
-		case "com.atproto.repo.getRecord":
+		case "com.atproto.repo.getRecord", "com.atproto.space.getRecord":
 			uri := "at://did:plc:test/" + r.URL.Query().Get("collection") + "/" + r.URL.Query().Get("rkey")
+			if strings.Contains(r.URL.Path, ".space.") {
+				uri = "at:space/did:plc:test/link.latr.personal/self/did:plc:test/" + r.URL.Query().Get("collection") + "/" + r.URL.Query().Get("rkey")
+			}
 			v, ok := f.records[uri]
 			if ok {
 				body = v
@@ -46,6 +62,29 @@ func (f *fakeRepo) library() *Library {
 		case "com.atproto.repo.applyWrites":
 			var input struct{ Writes []map[string]any }
 			_ = json.NewDecoder(r.Body).Decode(&input)
+			f.retirements = append(f.retirements, input.Writes)
+			if f.sourceConflict {
+				status = 409
+				body = map[string]any{"error": "InvalidSwap"}
+				break
+			}
+			for _, w := range input.Writes {
+				uri := "at://did:plc:test/" + str(w, "collection") + "/" + str(w, "rkey")
+				if str(w, "swapRecord") == "" || f.records[uri].CID != str(w, "swapRecord") {
+					status = 409
+				}
+			}
+			if status == 409 {
+				body = map[string]any{"error": "InvalidSwap"}
+				break
+			}
+			for _, w := range input.Writes {
+				delete(f.records, "at://did:plc:test/"+str(w, "collection")+"/"+str(w, "rkey"))
+			}
+			body = map[string]any{}
+		case "com.atproto.space.applyWrites":
+			var input struct{ Writes []map[string]any }
+			_ = json.NewDecoder(r.Body).Decode(&input)
 			f.writes = append(f.writes, input.Writes)
 			if f.conflict {
 				status = 409
@@ -53,11 +92,19 @@ func (f *fakeRepo) library() *Library {
 				break
 			}
 			for _, w := range input.Writes {
-				uri := "at://did:plc:test/" + str(w, "collection") + "/" + str(w, "rkey")
+				uri := "at:space/did:plc:test/link.latr.personal/self/did:plc:test/" + str(w, "collection") + "/" + str(w, "rkey")
 				if strings.HasSuffix(str(w, "$type"), "#delete") {
 					delete(f.records, uri)
 				} else {
 					f.records[uri] = Record{URI: uri, CID: "new", Value: w["value"].(map[string]any)}
+				}
+			}
+			if f.corruptCopy {
+				for uri, v := range f.records {
+					if strings.HasPrefix(uri, "at:space/") && collection(v) == Collection {
+						v.Value["tampered"] = true
+						f.records[uri] = v
+					}
 				}
 			}
 			body = map[string]any{}
@@ -78,7 +125,11 @@ func rec(col, k string, v map[string]any) Record {
 			v["createdAt"] = "2026-01-01T00:00:00Z"
 		}
 	}
-	return Record{URI: "at://did:plc:test/" + col + "/" + k, CID: "cid-" + k, Value: v}
+	prefix := "at://did:plc:test/"
+	if col == Collection || col == MetadataCollection || col == PreferencesCollection {
+		prefix = "at:space/did:plc:test/link.latr.personal/self/did:plc:test/"
+	}
+	return Record{URI: prefix + col + "/" + k, CID: "cid-" + k, Value: v}
 }
 func fixture(rs ...Record) *fakeRepo {
 	f := &fakeRepo{records: map[string]Record{}}
@@ -105,8 +156,8 @@ func TestMigrationPreservesExistingUnknownFieldsAndKnownMetadata(t *testing.T) {
 		t.Fatalf("lost data: %#v %#v", bv, mv)
 	}
 	for _, w := range f.writes[0] {
-		if str(w, "$type") != "com.atproto.repo.applyWrites#create" && w["swapRecord"] == nil {
-			t.Fatalf("missing CAS %#v", w)
+		if w["swapRecord"] != nil {
+			t.Fatal("unsupported CAS field")
 		}
 	}
 }
@@ -301,6 +352,7 @@ func TestUnverifiedViewerCannotReadWithoutPDSProof(t *testing.T) {
 	f := fixture()
 	l := f.library()
 	l.client.Auth.SignatureVerified = false
+	l.client.Auth.UpstreamProofs = auth.NewProofPool("")
 	if _, e := l.List(context.Background(), 25, "", ""); e == nil {
 		t.Fatal("unverified token read without upstream proof")
 	}
@@ -338,8 +390,8 @@ func TestValidBookmarkRejectsWrongRequiredFieldTypes(t *testing.T) {
 	}
 }
 func TestMalformedOnlyPagePreservesCursor(t *testing.T) {
-	l := New(auth.Context{DID: "did:plc:test", PDSEndpoint: "https://pds.example", SignatureVerified: true}, &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"records":[{"uri":"at://did:plc:test/community.lexicon.bookmarks.bookmark/bad","cid":"bad","value":{"$type":"community.lexicon.bookmarks.bookmark"}}],"cursor":"next-page"}`))}, nil
+	l := New(auth.Context{DID: "did:plc:test", PDSEndpoint: "https://pds.example", SignatureVerified: true, UpstreamProofs: auth.NewProofPool("a." + base64.RawURLEncoding.EncodeToString([]byte(`{"htu":"https://pds.example/xrpc/com.atproto.space.listRecords","htm":"GET"}`)) + ".sig")}, &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"records":[{"collection":"community.lexicon.bookmarks.bookmark","rkey":"bad","cid":"bad","value":{"$type":"community.lexicon.bookmarks.bookmark"}}],"cursor":"next-page"}`))}, nil
 	})})
 	p, e := l.list(context.Background(), Collection, 50, "")
 	if e != nil || len(p.Records) != 0 || p.Cursor != "next-page" {

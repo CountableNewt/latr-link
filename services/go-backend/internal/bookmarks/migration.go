@@ -30,6 +30,9 @@ func unknown(v map[string]any, fields map[string]bool) bool {
 func web(s string) bool { return strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "http://") }
 func collection(r Record) string {
 	p := strings.Split(r.URI, "/")
+	if len(p) == 7 && p[0] == "at:space" {
+		return p[5]
+	}
 	if len(p) == 5 {
 		return p[3]
 	}
@@ -38,7 +41,7 @@ func collection(r Record) string {
 func (l *Library) Migrate(ctx context.Context, limit int, cursor string) (map[string]any, error) {
 	externals := map[string]Record{}
 	for _, col := range []string{"link.latr.saved.external", "com.latr.saved.external"} {
-		rs, e := l.all(ctx, col)
+		rs, e := l.publicAll(ctx, col)
 		if e != nil {
 			return nil, e
 		}
@@ -48,7 +51,7 @@ func (l *Library) Migrate(ctx context.Context, limit int, cursor string) (map[st
 	}
 	groups := map[string][]Record{}
 	for _, col := range []string{"link.latr.saved.item", "com.latr.saved.item"} {
-		rs, e := l.all(ctx, col)
+		rs, e := l.publicAll(ctx, col)
 		if e != nil {
 			return nil, e
 		}
@@ -134,7 +137,7 @@ func (l *Library) Migrate(ctx context.Context, limit int, cursor string) (map[st
 			return nil, e
 		}
 		k := tid()
-		uri := "at://" + l.repo + "/" + Collection + "/" + k
+		uri := l.uri(Collection, k)
 		if b != nil {
 			k = key(b.URI)
 			uri = b.URI
@@ -178,18 +181,6 @@ func (l *Library) Migrate(ctx context.Context, limit int, cursor string) (map[st
 		}
 		nm["legacyItemUris"] = sortedUnique(append(arr(nm, "legacyItemUris"), legacy...))
 		writes := []map[string]any{write(Collection, k, next, b), write(MetadataCollection, k, nm, m)}
-		for _, r := range items {
-			writes = append(writes, deletion(collection(r), r))
-		}
-		uris := []string{}
-		for uri := range wrappers {
-			uris = append(uris, uri)
-		}
-		sort.Strings(uris)
-		for _, uri := range uris {
-			r := wrappers[uri]
-			writes = append(writes, deletion(collection(r), r))
-		}
 		if e = l.apply(ctx, writes); e != nil {
 			var failure *httpx.Error
 			if errors.Is(e, pds.ErrConflict) || (errors.As(e, &failure) && failure.Status == 409) {
@@ -198,12 +189,40 @@ func (l *Library) Migrate(ctx context.Context, limit int, cursor string) (map[st
 			}
 			return nil, e
 		}
+		copied, e := l.record(ctx, Collection, k)
+		if e != nil {
+			return nil, e
+		}
+		copiedMetadata, e := l.record(ctx, MetadataCollection, k)
+		if e != nil {
+			return nil, e
+		}
+		if copied == nil || copiedMetadata == nil || !recordsEqual(copied.Value, next) || !recordsEqual(copiedMetadata.Value, nm) {
+			add("skippedConflict", len(items))
+			continue
+		}
+		sources := append([]Record{}, items...)
+		wrapperURIs := []string{}
+		for uri := range wrappers {
+			wrapperURIs = append(wrapperURIs, uri)
+		}
+		sort.Strings(wrapperURIs)
+		for _, uri := range wrapperURIs {
+			sources = append(sources, wrappers[uri])
+		}
+		if e = l.retirePublic(ctx, sources); e != nil {
+			if migrationConflict(e) {
+				add("skippedConflict", len(items))
+				continue
+			}
+			return nil, e
+		}
+		add("retired", len(sources))
 		if b == nil {
 			add("created", 1)
 		} else {
 			add("reused", 1)
 		}
-		add("retired", len(items)+len(wrappers))
 	}
 	if len(subjects) < remaining && len(subjects) > 0 {
 		summary["cursor"] = subjects[len(subjects)-1]

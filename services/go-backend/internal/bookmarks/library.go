@@ -33,14 +33,17 @@ type page struct {
 	Cursor  string   `json:"cursor,omitempty"`
 }
 type Library struct {
-	repo   string
-	client *pds.Client
+	repo       string
+	client     *pds.Client
+	spaceReady bool
 }
 
-func New(a auth.Context, c *http.Client) *Library { return &Library{a.DID, pds.New(a, c)} }
-func invalid(code string) error                   { return httpx.NewError(400, code, code) }
-func missing() error                              { return httpx.NewError(404, "bookmark_not_found", "Bookmark not found") }
-func str(m map[string]any, k string) string       { s, _ := m[k].(string); return s }
+func New(a auth.Context, c *http.Client) *Library {
+	return &Library{repo: a.DID, client: pds.New(a, c)}
+}
+func invalid(code string) error             { return httpx.NewError(400, code, code) }
+func missing() error                        { return httpx.NewError(404, "bookmark_not_found", "Bookmark not found") }
+func str(m map[string]any, k string) string { s, _ := m[k].(string); return s }
 func arr(m map[string]any, k string) []string {
 	switch a := m[k].(type) {
 	case []string:
@@ -65,6 +68,9 @@ func clone(m map[string]any) map[string]any {
 }
 func key(uri string) string {
 	parts := strings.Split(uri, "/")
+	if len(parts) == 7 && parts[0] == "at:space" && parts[6] != "" {
+		return parts[6]
+	}
 	if len(parts) != 5 || parts[0] != "at:" || parts[4] == "" {
 		return ""
 	}
@@ -151,12 +157,29 @@ func validBookmark(r Record) bool {
 	return true
 }
 func (l *Library) list(ctx context.Context, col string, limit int, cursor string) (page, error) {
-	q := url.Values{"repo": {l.repo}, "collection": {col}, "limit": {strconv.Itoa(limit)}}
+	q := url.Values{"space": {l.space()}, "repo": {l.repo}, "collection": {col}, "limit": {strconv.Itoa(limit)}}
 	if cursor != "" {
 		q.Set("cursor", cursor)
 	}
 	var p page
-	e := l.client.Call(ctx, "com.atproto.repo.listRecords", "GET", q, nil, &p, !l.client.Auth.SignatureVerified)
+	var response struct {
+		Records []struct {
+			Collection, Rkey, CID string
+			Value                 map[string]any
+		}
+		Cursor string
+	}
+	e := l.client.Call(ctx, "com.atproto.space.listRecords", "GET", q, nil, &response, true)
+	if errors.Is(e, pds.ErrSpaceNotFound) {
+		return page{Records: []Record{}}, nil
+	}
+	p.Cursor = response.Cursor
+	for _, r := range response.Records {
+		if r.Collection != col || r.Rkey == "" {
+			return page{}, invalid("invalid_stored_record")
+		}
+		p.Records = append(p.Records, Record{URI: l.uri(r.Collection, r.Rkey), CID: r.CID, Value: r.Value})
+	}
 	if e == nil && col == Collection {
 		valid := make([]Record, 0, len(p.Records))
 		for _, record := range p.Records {
@@ -190,9 +213,12 @@ func (l *Library) all(ctx context.Context, col string) ([]Record, error) {
 }
 func (l *Library) record(ctx context.Context, col, k string) (*Record, error) {
 	var r Record
-	e := l.client.Call(ctx, "com.atproto.repo.getRecord", "GET", url.Values{"repo": {l.repo}, "collection": {col}, "rkey": {k}}, nil, &r, !l.client.Auth.SignatureVerified)
-	if errors.Is(e, pds.ErrNotFound) {
+	e := l.client.Call(ctx, "com.atproto.space.getRecord", "GET", url.Values{"space": {l.space()}, "repo": {l.repo}, "collection": {col}, "rkey": {k}}, nil, &r, true)
+	if errors.Is(e, pds.ErrNotFound) || errors.Is(e, pds.ErrSpaceNotFound) {
 		return nil, nil
+	}
+	if e == nil && r.URI != l.uri(col, k) {
+		return nil, invalid("invalid_stored_record")
 	}
 	if e == nil && col == Collection && !validBookmark(r) {
 		return nil, httpx.NewError(502, "invalid_stored_record", "Stored bookmark is malformed")
@@ -204,20 +230,21 @@ func write(col, k string, value map[string]any, old *Record) map[string]any {
 	if old != nil {
 		action = "update"
 	}
-	w := map[string]any{"$type": "com.atproto.repo.applyWrites#" + action, "collection": col, "rkey": k, "value": value}
-	if old != nil {
-		w["swapRecord"] = old.CID
-	}
+	w := map[string]any{"$type": "com.atproto.space.applyWrites#" + action, "collection": col, "rkey": k, "value": value}
 	return w
 }
 func deletion(col string, r Record) map[string]any {
-	return map[string]any{"$type": "com.atproto.repo.applyWrites#delete", "collection": col, "rkey": key(r.URI), "swapRecord": r.CID}
+	return map[string]any{"$type": "com.atproto.space.applyWrites#delete", "collection": col, "rkey": key(r.URI)}
 }
 func (l *Library) apply(ctx context.Context, w []map[string]any) error {
 	if len(w) == 0 {
 		return nil
 	}
-	e := l.client.Call(ctx, "com.atproto.repo.applyWrites", "POST", nil, map[string]any{"repo": l.repo, "writes": w}, nil, true)
+	if e := l.ensureSpace(ctx); e != nil {
+		return e
+	}
+	// The batch is atomic, but the Spaces API does not expose compare-and-swap.
+	e := l.client.Call(ctx, "com.atproto.space.applyWrites", "POST", nil, map[string]any{"space": l.space(), "repo": l.repo, "writes": w}, nil, true)
 	if errors.Is(e, pds.ErrConflict) {
 		return httpx.NewError(409, "conflict", "Records changed; retry the operation")
 	}
@@ -373,7 +400,7 @@ func (l *Library) Save(ctx context.Context, s string, tags []string) (map[string
 		}
 	} else {
 		k := tid()
-		uri := "at://" + l.repo + "/" + Collection + "/" + k
+		uri := l.uri(Collection, k)
 		v := map[string]any{"$type": Collection, "subject": s, "createdAt": time.Now().UTC().Format(time.RFC3339Nano)}
 		putTags(v, stable)
 		w = append(w, write(Collection, k, v, nil), write(MetadataCollection, k, metadata(uri, s, "unread"), nil))

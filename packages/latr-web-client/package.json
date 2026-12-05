@@ -13,7 +13,8 @@
     "./latrGatewayClient": "./src/latrGatewayClient.ts",
     "./resolveSaveInput": "./src/resolveSaveInput.ts",
     "./latrRepo": "./src/latrRepo.ts",
-    "./saveCurrentUrl": "./src/saveCurrentUrl.ts"
+    "./saveCurrentUrl": "./src/saveCurrentUrl.ts",
+    "./preferencesSync": "./src/preferencesSync.ts"
   },
   "scripts": {
     "build": "node -e \"process.exit(0)\"",

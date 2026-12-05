@@ -31,8 +31,7 @@ export function nativeProofPlans() {
   return Object.values(LATR_XRPC)
     .filter(({ nsid }) => nsid.startsWith("link.latr.bookmarks."))
     .map(descriptor => {
-      // LTR-19: the deployed gateway still accepts PATCH for this procedure.
-      const method = descriptor.nsid === "link.latr.bookmarks.setState" ? "PATCH" : descriptor.method;
+      const method = descriptor.method;
       const path = latrXrpcPath(descriptor);
       const plan = bookmarkUpstreamProofPlanForGatewayRequest(method, path);
       if (!plan) throw new Error(`Missing proof plan: ${method} ${path}`);
