@@ -20,6 +20,7 @@ func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f
 type fakeRepo struct {
 	records           map[string]Record
 	writes            [][]map[string]any
+	validationFlags   []*bool
 	conflict          bool
 	unsupported       bool
 	denied            bool
@@ -136,9 +137,13 @@ func (f *fakeRepo) library() *Library {
 			f.publicRevision++
 			body = map[string]any{"commit": map[string]any{"cid": "commit-" + strconv.Itoa(f.publicRevision), "rev": "rev"}}
 		case "com.atproto.space.applyWrites":
-			var input struct{ Writes []map[string]any }
+			var input struct {
+				Writes   []map[string]any
+				Validate *bool
+			}
 			_ = json.NewDecoder(r.Body).Decode(&input)
 			f.writes = append(f.writes, input.Writes)
+			f.validationFlags = append(f.validationFlags, input.Validate)
 			if f.conflict {
 				status = 409
 				body = map[string]any{"error": "InvalidSwap"}

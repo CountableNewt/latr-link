@@ -90,12 +90,12 @@ func (l *Library) CopyPublic(ctx context.Context, limit int, cursor string) (map
 	}
 	out := map[string]any{"ok": true, "scanned": len(p.Records), "copied": 0, "reused": 0, "skippedConflict": 0, "retired": 0, "storage": "space"}
 	for _, b := range p.Records {
-		if !validBookmark(b) {
+		if !l.ownedPublicRecord(b, Collection) || str(b.Value, "$type") != Collection {
 			out["skippedConflict"] = out["skippedConflict"].(int) + 1
 			continue
 		}
 		k := key(b.URI)
-		existing, e := l.record(ctx, Collection, k)
+		existing, e := l.rawRecord(ctx, Collection, k)
 		if e != nil {
 			return nil, e
 		}
@@ -103,58 +103,65 @@ func (l *Library) CopyPublic(ctx context.Context, limit int, cursor string) (map
 			out["skippedConflict"] = out["skippedConflict"].(int) + 1
 			continue
 		}
-		var source Record
-		e = l.client.Call(ctx, "com.atproto.repo.getRecord", "GET", url.Values{"repo": {l.repo}, "collection": {MetadataCollection}, "rkey": {k}}, nil, &source, !l.client.Auth.SignatureVerified)
-		if e != nil && !errors.Is(e, pds.ErrNotFound) {
+		source, e := l.publicRawRecord(ctx, MetadataCollection, k)
+		if e != nil {
 			return nil, e
 		}
-		value := metadata(l.uri(Collection, k), str(b.Value, "subject"), "unread")
-		if e == nil {
-			if !matches(source, b) {
+		var value map[string]any
+		if source != nil {
+			if str(source.Value, "$type") != MetadataCollection || !matches(*source, b) {
 				out["skippedConflict"] = out["skippedConflict"].(int) + 1
 				continue
 			}
 			value = clone(source.Value)
 			value["bookmarkUri"] = l.uri(Collection, k)
+		} else if validBookmark(b) {
+			value = metadata(l.uri(Collection, k), str(b.Value, "subject"), "unread")
 		}
-		current, e := l.record(ctx, MetadataCollection, k)
-		if e != nil {
-			return nil, e
-		}
-		if current != nil && !recordsEqual(current.Value, value) {
-			out["skippedConflict"] = out["skippedConflict"].(int) + 1
-			continue
+		var current *Record
+		if value != nil {
+			current, e = l.rawRecord(ctx, MetadataCollection, k)
+			if e != nil {
+				return nil, e
+			}
+			if current != nil && !recordsEqual(current.Value, value) {
+				out["skippedConflict"] = out["skippedConflict"].(int) + 1
+				continue
+			}
 		}
 		writes := []map[string]any{}
 		if existing == nil {
 			writes = append(writes, write(Collection, k, clone(b.Value), nil))
 		}
-		if current == nil {
+		if value != nil && current == nil {
 			writes = append(writes, write(MetadataCollection, k, value, nil))
 		}
-		if e = l.apply(ctx, writes); e != nil {
-			var conflict *httpx.Error
-			if errors.As(e, &conflict) && conflict.Status == 409 {
+		if e = l.applyMigration(ctx, writes); e != nil {
+			if migrationConflict(e) {
 				out["skippedConflict"] = out["skippedConflict"].(int) + 1
 				continue
 			}
 			return nil, e
 		}
-		copied, e := l.record(ctx, Collection, k)
+		copied, e := l.rawRecord(ctx, Collection, k)
 		if e != nil {
 			return nil, e
 		}
-		copiedMetadata, e := l.record(ctx, MetadataCollection, k)
-		if e != nil {
-			return nil, e
+		verified := copied != nil && recordsEqual(copied.Value, b.Value)
+		if value != nil {
+			copiedMetadata, e := l.rawRecord(ctx, MetadataCollection, k)
+			if e != nil {
+				return nil, e
+			}
+			verified = verified && copiedMetadata != nil && recordsEqual(copiedMetadata.Value, value)
 		}
-		if copied == nil || copiedMetadata == nil || !recordsEqual(copied.Value, b.Value) || !recordsEqual(copiedMetadata.Value, value) {
+		if !verified {
 			out["skippedConflict"] = out["skippedConflict"].(int) + 1
 			continue
 		}
 		sources := []Record{b}
-		if source.URI != "" {
-			sources = append(sources, source)
+		if source != nil {
+			sources = append(sources, *source)
 		}
 		if e = l.retirePublic(ctx, sources); e != nil {
 			if migrationConflict(e) {
@@ -261,6 +268,13 @@ func spacesUnsupported(e error) bool {
 	return errors.As(e, &failure) && failure.Code == "spaces_unsupported"
 }
 func (l *Library) publicRecord(ctx context.Context, col, k string) (*Record, error) {
+	r, e := l.publicRawRecord(ctx, col, k)
+	if e == nil && r != nil && col == Collection && !validBookmark(*r) {
+		return nil, invalid("invalid_stored_record")
+	}
+	return r, e
+}
+func (l *Library) publicRawRecord(ctx context.Context, col, k string) (*Record, error) {
 	if col == PreferencesCollection {
 		return nil, unsupportedSpaces()
 	}
@@ -275,7 +289,7 @@ func (l *Library) publicRecord(ctx context.Context, col, k string) (*Record, err
 	if e != nil {
 		return nil, e
 	}
-	if r.URI != "at://"+l.repo+"/"+col+"/"+k || (col == Collection && !validBookmark(r)) {
+	if r.URI != "at://"+l.repo+"/"+col+"/"+k || r.CID == "" || r.Value == nil {
 		return nil, invalid("invalid_stored_record")
 	}
 	return &r, nil
@@ -389,11 +403,11 @@ func (l *Library) copyOrphanMetadata(ctx context.Context, limit int, cursor stri
 	for _, source := range p.Records {
 		conflict := func() { out["skippedConflict"] = out["skippedConflict"].(int) + 1 }
 		k := key(source.URI)
-		if k == "" || str(source.Value, "$type") != MetadataCollection || str(source.Value, "bookmarkUri") != "at://"+l.repo+"/"+Collection+"/"+k {
+		if !l.ownedPublicRecord(source, MetadataCollection) || str(source.Value, "$type") != MetadataCollection || str(source.Value, "bookmarkUri") != "at://"+l.repo+"/"+Collection+"/"+k {
 			conflict()
 			continue
 		}
-		bookmark, e := l.publicRecord(ctx, Collection, k)
+		bookmark, e := l.publicRawRecord(ctx, Collection, k)
 		if e != nil {
 			return nil, e
 		}
@@ -403,7 +417,7 @@ func (l *Library) copyOrphanMetadata(ctx context.Context, limit int, cursor stri
 		}
 		value := clone(source.Value)
 		value["bookmarkUri"] = l.uri(Collection, k)
-		existing, e := l.record(ctx, MetadataCollection, k)
+		existing, e := l.rawRecord(ctx, MetadataCollection, k)
 		if e != nil {
 			return nil, e
 		}
@@ -412,7 +426,7 @@ func (l *Library) copyOrphanMetadata(ctx context.Context, limit int, cursor stri
 			continue
 		}
 		if existing == nil {
-			if e = l.apply(ctx, []map[string]any{write(MetadataCollection, k, value, nil)}); e != nil {
+			if e = l.applyMigration(ctx, []map[string]any{write(MetadataCollection, k, value, nil)}); e != nil {
 				if migrationConflict(e) {
 					conflict()
 					continue
@@ -420,7 +434,7 @@ func (l *Library) copyOrphanMetadata(ctx context.Context, limit int, cursor stri
 				return nil, e
 			}
 		}
-		copied, e := l.record(ctx, MetadataCollection, k)
+		copied, e := l.rawRecord(ctx, MetadataCollection, k)
 		if e != nil {
 			return nil, e
 		}
@@ -446,4 +460,25 @@ func (l *Library) copyOrphanMetadata(ctx context.Context, limit int, cursor stri
 		out["cursor"] = encodeMigrationCursor("metadata", p.Cursor)
 	}
 	return out, nil
+}
+
+// ownedPublicRecord checks transport identity without interpreting authored fields.
+func (l *Library) ownedPublicRecord(r Record, col string) bool {
+	k := key(r.URI)
+	return k != "" && r.CID != "" && r.Value != nil && r.URI == "at://"+l.repo+"/"+col+"/"+k
+}
+
+// applyMigration preserves existing protocol records, including historical values
+// that no longer satisfy their Lexicon. Normal edits continue to use apply().
+func (l *Library) applyMigration(ctx context.Context, writes []map[string]any) error {
+	if len(writes) == 0 {
+		return nil
+	}
+	if l.publicMode {
+		return unsupportedSpaces()
+	}
+	if e := l.ensureSpace(ctx); e != nil {
+		return e
+	}
+	return l.client.Call(ctx, "com.atproto.space.applyWrites", "POST", nil, map[string]any{"space": l.space(), "repo": l.repo, "writes": spaceWrites(writes), "validate": false}, nil, true)
 }

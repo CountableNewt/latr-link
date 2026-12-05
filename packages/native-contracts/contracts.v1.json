@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "source": "github:CountableNewt/latr-packages#41f87eda7b84c4f2cd9e426f5fc9f373639696a9",
+  "source": "github:CountableNewt/latr-packages#c91b07d2d422999f3d030579436d0f18ae4e9c28",
   "scope": "atproto space:link.latr.personal?manage=create&collection=community.lexicon.bookmarks.bookmark&collection=link.latr.bookmarks.metadata&collection=link.latr.actor.preferences repo:community.lexicon.bookmarks.bookmark?action=create&action=update&action=delete include:link.latr.authFull repo:link.latr.saved.external?action=delete repo:link.latr.saved.item?action=delete repo:com.latr.saved.external?action=delete repo:com.latr.saved.item?action=delete include:app.userinput.authFull blob:*/*",
   "environments": [
     {
