@@ -27,5 +27,6 @@ func (s *Server) oauthMetadata(w http.ResponseWriter, r *http.Request) {
 	} else {
 		scope += " include:app.userinput.authFull blob:*/*"
 	}
-	jsonResponse(w, 200, map[string]any{"client_id": origin + path, "application_type": "web", "grant_types": []string{"authorization_code", "refresh_token"}, "response_types": []string{"code"}, "redirect_uris": []string{redirect + callback}, "scope": scope, "token_endpoint_auth_method": "none", "dpop_bound_access_tokens": true, "client_name": name, "client_uri": redirect})
+	// The homepage must share the client ID origin even when callbacks use a separate UI host.
+	jsonResponse(w, 200, map[string]any{"client_id": origin + path, "application_type": "web", "grant_types": []string{"authorization_code", "refresh_token"}, "response_types": []string{"code"}, "redirect_uris": []string{redirect + callback}, "scope": scope, "token_endpoint_auth_method": "none", "dpop_bound_access_tokens": true, "client_name": name, "client_uri": origin})
 }
