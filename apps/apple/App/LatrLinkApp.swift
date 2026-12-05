@@ -16,6 +16,9 @@ struct LatrLinkApp: App {
                 .fontDesign(fontDesign == "serif" ? .serif : fontDesign == "mono" ? .monospaced : .default)
                 .fontWeight(boldText ? .semibold : nil)
                 .tint(.blue)
+                .onChange(of: appearance) { model.preferencesChanged() }
+                .onChange(of: fontDesign) { model.preferencesChanged() }
+                .onChange(of: boldText) { model.preferencesChanged() }
                 .task { await model.restore() }
                 .onOpenURL { url in Task { await model.handleCallback(url) } }
                 .onChange(of: scenePhase) { _, phase in

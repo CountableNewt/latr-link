@@ -12,7 +12,7 @@ public struct NativeConfiguration: Sendable {
     public var clientID: URL { webBaseURL.appending(path: environment == .production ? "oauth/ios-client-metadata.json" : "oauth/ios-testing-client-metadata.json") }
     public var callbackScheme: String { environment == .production ? "link.latr" : "link.latr.testing" }
     public var redirectURI: URL { URL(string: "\(callbackScheme):/oauth/ios")! }
-    public static let scopes = "atproto repo:community.lexicon.bookmarks.bookmark?action=create&action=update&action=delete include:link.latr.authFull repo:link.latr.saved.external?action=delete repo:link.latr.saved.item?action=delete repo:com.latr.saved.external?action=delete repo:com.latr.saved.item?action=delete include:app.userinput.authFull blob:*/*"
+    public static let scopes = "atproto space:link.latr.personal?manage=create&collection=community.lexicon.bookmarks.bookmark&collection=link.latr.bookmarks.metadata&collection=link.latr.actor.preferences repo:community.lexicon.bookmarks.bookmark?action=create&action=update&action=delete include:link.latr.authFull repo:link.latr.saved.external?action=delete repo:link.latr.saved.item?action=delete repo:com.latr.saved.external?action=delete repo:com.latr.saved.item?action=delete include:app.userinput.authFull blob:*/*"
 
     public init(environment: NativeEnvironment, appGroupIdentifier: String, keychainAccessGroup: String) {
         self.environment = environment; self.appGroupIdentifier = appGroupIdentifier; self.keychainAccessGroup = keychainAccessGroup
