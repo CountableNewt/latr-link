@@ -36,6 +36,7 @@ class NativeUiTest {
             }
         }
         val auth = object : OAuthClient(application, vaultNamespace = namespace) {
+            override suspend fun ensureStorage(retry: Boolean): String = "public"
             override suspend fun gateway(operation: String, method: String, input: JSONObject?, query: Map<String, String>): JSONObject = when (operation) {
                 "listBookmarks" -> page
                 "listTags" -> JSONObject("""{"tagCounts":[{"tag":"News","count":1},{"tag":"news","count":1}]}""")

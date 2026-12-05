@@ -9,20 +9,34 @@ public struct NativeProofSpec: Sendable, Codable, Equatable {
 }
 
 public enum NativeProofPlan {
-    public static func specs(for method: LatrXRPCMethod) -> [NativeProofSpec] {
-        let list = "com.atproto.repo.listRecords", get = "com.atproto.repo.getRecord", write = "com.atproto.repo.applyWrites"
+    public static func specs(for method: LatrXRPCMethod, storage: NativeStorageMode = .space) -> [NativeProofSpec] {
+        let list = "com.atproto.space.listRecords", get = "com.atproto.space.getRecord", write = "com.atproto.space.applyWrites"
+        let specs: [NativeProofSpec]
         switch method {
-        case .listBookmarks: return [.init(list,"GET",9)]
-        case .listTags: return [.init(list,"GET",1)]
-        case .getBookmark: return [.init(list,"GET",8),.init(get,"GET",1)]
-        case .saveBookmark: return [.init(list,"GET",8),.init(get,"GET",2),.init(write,"POST",1)]
-        case .setBookmarkTags: return [.init(get,"GET",3),.init(write,"POST",1)]
-        case .renameBookmarkTag, .deleteBookmarkTag: return [.init(list,"GET",1),.init(write,"POST",1)]
-        case .setBookmarkState, .deleteBookmark: return [.init(get,"GET",2),.init(write,"POST",1)]
-        case .syncBookmarkMetadata: return [.init(list,"GET",9),.init(write,"POST",1)]
-        case .migrateBookmarks: return [.init(list,"GET",40),.init(get,"GET",25),.init(write,"POST",25)]
-        case .getOpenGraph, .resolveURL, .authProbe: return [.init("com.atproto.server.getSession","GET",1)]
-        default: return []
+        case .listBookmarks: specs = [.init(list,"GET",9)]
+        case .listTags: specs = [.init(list,"GET",1)]
+        case .getBookmark: specs = [.init(list,"GET",8),.init(get,"GET",1)]
+        case .saveBookmark: specs = [.init(list,"GET",8),.init(get,"GET",2),.init(write,"POST",1)]
+        case .setBookmarkTags: specs = [.init(get,"GET",3),.init(write,"POST",1)]
+        case .renameBookmarkTag, .deleteBookmarkTag: specs = [.init(list,"GET",1),.init(write,"POST",1)]
+        case .setBookmarkState, .deleteBookmark: specs = [.init(get,"GET",2),.init(write,"POST",1)]
+        case .syncBookmarkMetadata: specs = [.init(list,"GET",9),.init(write,"POST",1)]
+        case .migrateBookmarks: specs = [.init("com.atproto.repo.listRecords","GET",40),.init(list,"GET",200),.init(get,"GET",76),.init(write,"POST",25),.init("com.atproto.repo.applyWrites","POST",25)]
+        case .authProbe: specs = [.init("com.atproto.server.getSession","GET",1),.init(list,"GET",2)]
+        case .getOpenGraph, .resolveURL: specs = [.init("com.atproto.server.getSession","GET",1)]
+        default: specs = []
+        }
+        switch method {
+        case .getOpenGraph, .resolveURL: return specs
+        case .migrateBookmarks: return [.init("com.atproto.space.createSpace", "POST", 1)] + specs
+        default:
+            if storage == .public {
+                let publicSpecs = specs.map {
+                    NativeProofSpec($0.nsid.replacingOccurrences(of: "com.atproto.space.", with: "com.atproto.repo."), $0.method, $0.count)
+                }
+                return [.init("com.atproto.space.listRecords", "GET", 1), .init("com.atproto.space.getRecord", "GET", 1)] + publicSpecs
+            }
+            return [.init("com.atproto.space.createSpace", "POST", 1)] + specs
         }
     }
 }
@@ -32,21 +46,27 @@ struct NativeGatewayTransport: LatrXRPCTransport {
     let configuration: NativeConfiguration
     let http: any NativeHTTPClient
     var expectedDID: String? = nil
-    // LTR-19 tracks the hosted gateway's PATCH-only state route; LatrKit stays canonical POST.
-    static func effectiveVerb(for method: LatrXRPCMethod) -> String { method == .setBookmarkState ? "PATCH" : method.verb }
+    var prepareStorage: (@Sendable () async throws -> NativeStorageMode)? = nil
+    static func effectiveVerb(for method: LatrXRPCMethod) -> String { method.verb }
     func send(method: LatrXRPCMethod, parameters: [URLQueryItem], body: Data?) async throws -> Data {
+        var storage = NativeStorageMode.space
+        if method.nsid.hasPrefix("link.latr.bookmarks."), method != .migrateBookmarks, let prepareStorage {
+            storage = try await prepareStorage()
+        }
+        return try await send(nsid: method.nsid, verb: Self.effectiveVerb(for: method), parameters: parameters, body: body, specs: NativeProofPlan.specs(for: method, storage: storage), migration: method == .migrateBookmarks)
+    }
+    func send(nsid: String, verb: String, parameters: [URLQueryItem] = [], body: Data? = nil, specs: [NativeProofSpec], migration: Bool = false) async throws -> Data {
         try await oauth.authenticated { session, signer in
             guard expectedDID == nil || expectedDID == session.did else { throw NativeError.invalidIdentity }
-            var components = URLComponents(url: configuration.gatewayURL.appending(path: "xrpc/\(method.nsid)"), resolvingAgainstBaseURL: false)!
+            var components = URLComponents(url: configuration.gatewayURL.appending(path: "xrpc/\(nsid)"), resolvingAgainstBaseURL: false)!
             components.queryItems = parameters.isEmpty ? nil : parameters
             guard let url = components.url else { throw NativeError.invalidSubject }
-            let verb = Self.effectiveVerb(for: method)
             for attempt in 0..<3 {
-                let pool = try await proofPool(method: method, session: session, signer: signer)
+                let pool = try await proofPool(specs: specs, session: session, signer: signer)
                 var request = URLRequest(url: url)
                 request.httpMethod = verb
                 request.httpBody = body
-                if method == .migrateBookmarks {
+                if migration {
                     var object = try body.map { try JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
                     object?["upstreamDpopProof"] = pool
                     request.httpBody = try JSONSerialization.data(withJSONObject: object ?? [:])
@@ -66,9 +86,9 @@ struct NativeGatewayTransport: LatrXRPCTransport {
             throw NativeError.invalidResponse
         }
     }
-    private func proofPool(method: LatrXRPCMethod, session: NativeSession, signer: DPoPSigner) async throws -> String {
+    private func proofPool(specs: [NativeProofSpec], session: NativeSession, signer: DPoPSigner) async throws -> String {
         var proofs: [String] = []
-        for spec in NativeProofPlan.specs(for: method) {
+        for spec in specs {
             for _ in 0..<spec.count {
                 try Task.checkCancellation()
                 let target = session.pdsURL.appending(path: "xrpc/\(spec.nsid)")

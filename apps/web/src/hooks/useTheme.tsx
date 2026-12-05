@@ -6,6 +6,8 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
+  useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
@@ -23,7 +25,12 @@ import {
   type ThemePreference,
 } from "@/lib/theme";
 
+import { useAuth } from "@/hooks/useAuth";
+import { LatrGatewayError, latrGatewayJson } from "latr-web-client/latrGatewayClient";
+import { LOCAL_PREFERENCES, PreferencesSync, type Preferences } from "latr-web-client/preferencesSync";
+
 type ThemeContextValue = {
+  syncStatus: "local" | "loading" | "saved" | "pending" | "error";
   preference: ThemePreference;
   computedTheme: ComputedTheme;
   setPreference: (preference: ThemePreference) => void;
@@ -130,6 +137,48 @@ function applyAppearance(
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
+  const { session, getOAuthSession } = useAuth();
+  const sync = useRef<PreferencesSync | null>(null);
+  const [syncStatus, setSyncStatus] = useState<ThemeContextValue["syncStatus"]>("local");
+  useEffect(() => {
+    const oauth = getOAuthSession();
+    if (!session || !oauth) return;
+    let storage: Storage | undefined;
+    try { storage = window.localStorage; } catch { /* Use in-memory sync. */ }
+    const controller = new PreferencesSync(session.did, storage, {
+      load: async () => {
+        try { return (await latrGatewayJson<{ preferences: unknown }>(oauth, "/xrpc/link.latr.preferences.getPreferences")).preferences; }
+        catch (error) {
+          if (error instanceof LatrGatewayError && error.code === "SpacesUnsupported") return LOCAL_PREFERENCES;
+          throw error;
+        }
+      },
+      save: async (preferences) => (await latrGatewayJson<{ preferences: unknown }>(oauth, "/xrpc/link.latr.preferences.setPreferences", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ preferences }),
+      })).preferences,
+    }, () => {
+      const v = controller.value;
+      try {
+        storage?.setItem(THEME_STORAGE_KEY, v.theme);
+        storage?.setItem(FONT_STORAGE_KEY, v.font);
+        storage?.setItem(BOLD_TEXT_STORAGE_KEY, v.boldText ? "1" : "0");
+      } catch { /* Appearance still uses the current browser cache when unavailable. */ }
+      setSyncStatus(controller.status);
+      notifyAppearanceChanged();
+    }, { theme: readStoredPreference(), font: readStoredFontPreference(), boldText: readStoredBoldText() });
+    sync.current = controller;
+    const refresh = () => { void controller.refresh(); };
+    refresh();
+    window.addEventListener("online", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      controller.dispose();
+      sync.current = null;
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [session, getOAuthSession]);
+  const syncPatch = useCallback((patch: Partial<Preferences>) => sync.current?.update(patch), []);
   const snapshot = useSyncExternalStore(
     subscribeToAppearance,
     getAppearanceSnapshot,
@@ -153,9 +202,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       } catch {
         /* ignore storage failures */
       }
+      syncPatch({ theme: nextPreference });
       notifyAppearanceChanged();
     },
-    []
+    [syncPatch]
   );
 
   const setFontPreference = useCallback(
@@ -169,9 +219,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       } catch {
         /* ignore storage failures */
       }
+      syncPatch({ font: nextPreference });
       notifyAppearanceChanged();
     },
-    []
+    [syncPatch]
   );
 
   const setBoldText = useCallback((enabled: boolean) => {
@@ -184,11 +235,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     } catch {
       /* ignore storage failures */
     }
+    syncPatch({ boldText: enabled });
     notifyAppearanceChanged();
-  }, []);
+  }, [syncPatch]);
 
   const value = useMemo(
     () => ({
+      syncStatus,
       preference,
       computedTheme: resolveComputedTheme(preference, systemDark),
       setPreference,
@@ -198,6 +251,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       setBoldText,
     }),
     [
+      syncStatus,
       boldText,
       fontPreference,
       preference,

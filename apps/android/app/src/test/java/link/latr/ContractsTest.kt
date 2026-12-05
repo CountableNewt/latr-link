@@ -87,4 +87,23 @@ class ContractsTest {
         validateTokenResponse(JSONObject(valid.toString()).apply { remove("refresh_token") }, false)
         assertThrows(IllegalArgumentException::class.java) { validateTokenResponse(JSONObject(valid.toString()).put("refresh_token", ""), false) }
     }
+    @Test fun spacesPlansAndOwnedUrisAreExplicit() {
+        assertEquals(178, Contracts.proofPlan("migratePublic").size)
+        assertEquals(367, Contracts.proofPlan("migrateLegacy").size)
+        assertTrue(Contracts.proofPlan("saveBookmark").all { it.second.startsWith("com.atproto.space.") })
+        val fallback = Contracts.proofPlan("saveBookmark", "public")
+        assertEquals(listOf("com.atproto.space.listRecords", "com.atproto.space.getRecord"), fallback.take(2).map { it.second })
+        assertTrue(fallback.drop(2).all { it.second.startsWith("com.atproto.repo.") })
+        assertTrue(Contracts.ownsBookmark("at:space/did:plc:a/link.latr.personal/self/did:plc:a/${Contracts.collection}/abc", "did:plc:a"))
+        assertTrue(Contracts.ownsBookmark("at://did:plc:a/${Contracts.collection}/abc", "did:plc:a"))
+        assertFalse(Contracts.ownsBookmark("at:space/did:plc:b/link.latr.personal/self/did:plc:a/${Contracts.collection}/abc", "did:plc:a"))
+    }
+    @Test fun unsupportedDetectionNeverDowngradesAuthenticationOrGenericMissingRecords() {
+        for (status in listOf(400, 404, 501)) for (code in listOf("MethodNotImplemented", "MethodNotFound", "UnknownMethod", "NotImplemented", "XRPCNotSupported", "XrpcNotSupported")) assertTrue(Contracts.unsupportedSpaces(status, code))
+        for (status in listOf(401, 403, 429, 500, 503)) assertFalse(Contracts.unsupportedSpaces(status, "XRPCNotSupported"))
+        assertFalse(Contracts.unsupportedSpaces(404, "RecordNotFound"))
+        assertFalse(Contracts.unsupportedSpaces(404, "InvalidRequest", "Unknown handler /suffix"))
+        assertTrue(Contracts.unsupportedSpaces(404, "InvalidRequest", "Unknown handler"))
+    }
+
 }

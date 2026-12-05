@@ -1,3 +1,4 @@
+import { initializeStorage } from "./storageInitialization";
 import { afterEach, describe, expect, test } from "bun:test";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 
@@ -18,7 +19,7 @@ afterEach(() => {
 });
 
 function mockOAuthSession(): OAuthSession {
-  return {
+  const session = {
     did: "did:plc:viewer",
     fetchHandler: async () => new Response(null, {
       status: 400,
@@ -46,6 +47,10 @@ function mockOAuthSession(): OAuthSession {
       },
     },
   } as unknown as OAuthSession;
+  // These facade tests start with an initialized account. Bootstrap ordering and
+  // failures are exercised separately in storageInitialization.test.ts.
+  void initializeStorage(session, async () => ({ ok: true, skippedConflict: 0, storage: "space" }));
+  return session;
 }
 
 describe("Is Supported Save URL", () => {

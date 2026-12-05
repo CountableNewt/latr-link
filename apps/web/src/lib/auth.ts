@@ -7,6 +7,7 @@
  */
 import { BrowserOAuthClient, OAuthSession } from "@atproto/oauth-client-browser";
 
+import { authorizationScopes } from "latr-web-client/authorizationScopes";
 import { BSKY_APPVIEW_PUBLIC } from "@/lib/appview";
 import {
   AT_PROTO_OAUTH_SCOPES,
@@ -126,8 +127,9 @@ export async function getOAuthClient(): Promise<BrowserOAuthClient> {
 
 export async function signIn(handle: string): Promise<void> {
   const client = await getOAuthClient();
+  const scope = await authorizationScopes(client, handle, AT_PROTO_OAUTH_SCOPES);
   await client.signInRedirect(handle, {
-    scope: AT_PROTO_OAUTH_SCOPES,
+    scope,
   });
 }
 

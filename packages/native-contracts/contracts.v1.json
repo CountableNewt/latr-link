@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "source": "github:CountableNewt/latr-packages#e959a47750a50de0f50a8b40820a027328ebf37d",
-  "scope": "atproto repo:community.lexicon.bookmarks.bookmark?action=create&action=update&action=delete include:link.latr.authFull repo:link.latr.saved.external?action=delete repo:link.latr.saved.item?action=delete repo:com.latr.saved.external?action=delete repo:com.latr.saved.item?action=delete include:app.userinput.authFull blob:*/*",
+  "source": "github:CountableNewt/latr-packages#41f87eda7b84c4f2cd9e426f5fc9f373639696a9",
+  "scope": "atproto space:link.latr.personal?manage=create&collection=community.lexicon.bookmarks.bookmark&collection=link.latr.bookmarks.metadata&collection=link.latr.actor.preferences repo:community.lexicon.bookmarks.bookmark?action=create&action=update&action=delete include:link.latr.authFull repo:link.latr.saved.external?action=delete repo:link.latr.saved.item?action=delete repo:com.latr.saved.external?action=delete repo:com.latr.saved.item?action=delete include:app.userinput.authFull blob:*/*",
   "environments": [
     {
       "name": "development",
@@ -20,7 +20,7 @@
         "redirect_uris": [
           "link.latr.testing:/oauth/ios"
         ],
-        "scope": "atproto repo:community.lexicon.bookmarks.bookmark?action=create&action=update&action=delete include:link.latr.authFull repo:link.latr.saved.external?action=delete repo:link.latr.saved.item?action=delete repo:com.latr.saved.external?action=delete repo:com.latr.saved.item?action=delete include:app.userinput.authFull blob:*/*",
+        "scope": "atproto space:link.latr.personal?manage=create&collection=community.lexicon.bookmarks.bookmark&collection=link.latr.bookmarks.metadata&collection=link.latr.actor.preferences repo:community.lexicon.bookmarks.bookmark?action=create&action=update&action=delete include:link.latr.authFull repo:link.latr.saved.external?action=delete repo:link.latr.saved.item?action=delete repo:com.latr.saved.external?action=delete repo:com.latr.saved.item?action=delete include:app.userinput.authFull blob:*/*",
         "token_endpoint_auth_method": "none",
         "dpop_bound_access_tokens": true,
         "client_name": "L@tr.link iOS Development",
@@ -40,7 +40,7 @@
         "redirect_uris": [
           "link.latr.testing:/oauth/android"
         ],
-        "scope": "atproto repo:community.lexicon.bookmarks.bookmark?action=create&action=update&action=delete include:link.latr.authFull repo:link.latr.saved.external?action=delete repo:link.latr.saved.item?action=delete repo:com.latr.saved.external?action=delete repo:com.latr.saved.item?action=delete include:app.userinput.authFull blob:*/*",
+        "scope": "atproto space:link.latr.personal?manage=create&collection=community.lexicon.bookmarks.bookmark&collection=link.latr.bookmarks.metadata&collection=link.latr.actor.preferences repo:community.lexicon.bookmarks.bookmark?action=create&action=update&action=delete include:link.latr.authFull repo:link.latr.saved.external?action=delete repo:link.latr.saved.item?action=delete repo:com.latr.saved.external?action=delete repo:com.latr.saved.item?action=delete include:app.userinput.authFull blob:*/*",
         "token_endpoint_auth_method": "none",
         "dpop_bound_access_tokens": true,
         "client_name": "L@tr.link Android Development",
@@ -65,7 +65,7 @@
         "redirect_uris": [
           "link.latr:/oauth/ios"
         ],
-        "scope": "atproto repo:community.lexicon.bookmarks.bookmark?action=create&action=update&action=delete include:link.latr.authFull repo:link.latr.saved.external?action=delete repo:link.latr.saved.item?action=delete repo:com.latr.saved.external?action=delete repo:com.latr.saved.item?action=delete include:app.userinput.authFull blob:*/*",
+        "scope": "atproto space:link.latr.personal?manage=create&collection=community.lexicon.bookmarks.bookmark&collection=link.latr.bookmarks.metadata&collection=link.latr.actor.preferences repo:community.lexicon.bookmarks.bookmark?action=create&action=update&action=delete include:link.latr.authFull repo:link.latr.saved.external?action=delete repo:link.latr.saved.item?action=delete repo:com.latr.saved.external?action=delete repo:com.latr.saved.item?action=delete include:app.userinput.authFull blob:*/*",
         "token_endpoint_auth_method": "none",
         "dpop_bound_access_tokens": true,
         "client_name": "L@tr.link iOS",
@@ -85,7 +85,7 @@
         "redirect_uris": [
           "link.latr:/oauth/android"
         ],
-        "scope": "atproto repo:community.lexicon.bookmarks.bookmark?action=create&action=update&action=delete include:link.latr.authFull repo:link.latr.saved.external?action=delete repo:link.latr.saved.item?action=delete repo:com.latr.saved.external?action=delete repo:com.latr.saved.item?action=delete include:app.userinput.authFull blob:*/*",
+        "scope": "atproto space:link.latr.personal?manage=create&collection=community.lexicon.bookmarks.bookmark&collection=link.latr.bookmarks.metadata&collection=link.latr.actor.preferences repo:community.lexicon.bookmarks.bookmark?action=create&action=update&action=delete include:link.latr.authFull repo:link.latr.saved.external?action=delete repo:link.latr.saved.item?action=delete repo:com.latr.saved.external?action=delete repo:com.latr.saved.item?action=delete include:app.userinput.authFull blob:*/*",
         "token_endpoint_auth_method": "none",
         "dpop_bound_access_tokens": true,
         "client_name": "L@tr.link Android",
@@ -103,7 +103,12 @@
       "transport": "header",
       "specs": [
         {
-          "xrpcMethod": "com.atproto.repo.listRecords",
+          "xrpcMethod": "com.atproto.space.createSpace",
+          "httpMethod": "POST",
+          "count": 1
+        },
+        {
+          "xrpcMethod": "com.atproto.space.listRecords",
           "httpMethod": "GET",
           "count": 9
         }
@@ -117,7 +122,12 @@
       "transport": "header",
       "specs": [
         {
-          "xrpcMethod": "com.atproto.repo.listRecords",
+          "xrpcMethod": "com.atproto.space.createSpace",
+          "httpMethod": "POST",
+          "count": 1
+        },
+        {
+          "xrpcMethod": "com.atproto.space.listRecords",
           "httpMethod": "GET",
           "count": 1
         }
@@ -131,12 +141,17 @@
       "transport": "header",
       "specs": [
         {
-          "xrpcMethod": "com.atproto.repo.listRecords",
+          "xrpcMethod": "com.atproto.space.createSpace",
+          "httpMethod": "POST",
+          "count": 1
+        },
+        {
+          "xrpcMethod": "com.atproto.space.listRecords",
           "httpMethod": "GET",
           "count": 8
         },
         {
-          "xrpcMethod": "com.atproto.repo.getRecord",
+          "xrpcMethod": "com.atproto.space.getRecord",
           "httpMethod": "GET",
           "count": 1
         }
@@ -150,17 +165,22 @@
       "transport": "header",
       "specs": [
         {
-          "xrpcMethod": "com.atproto.repo.listRecords",
+          "xrpcMethod": "com.atproto.space.createSpace",
+          "httpMethod": "POST",
+          "count": 1
+        },
+        {
+          "xrpcMethod": "com.atproto.space.listRecords",
           "httpMethod": "GET",
           "count": 8
         },
         {
-          "xrpcMethod": "com.atproto.repo.getRecord",
+          "xrpcMethod": "com.atproto.space.getRecord",
           "httpMethod": "GET",
           "count": 2
         },
         {
-          "xrpcMethod": "com.atproto.repo.applyWrites",
+          "xrpcMethod": "com.atproto.space.applyWrites",
           "httpMethod": "POST",
           "count": 1
         }
@@ -174,12 +194,17 @@
       "transport": "header",
       "specs": [
         {
-          "xrpcMethod": "com.atproto.repo.getRecord",
+          "xrpcMethod": "com.atproto.space.createSpace",
+          "httpMethod": "POST",
+          "count": 1
+        },
+        {
+          "xrpcMethod": "com.atproto.space.getRecord",
           "httpMethod": "GET",
           "count": 3
         },
         {
-          "xrpcMethod": "com.atproto.repo.applyWrites",
+          "xrpcMethod": "com.atproto.space.applyWrites",
           "httpMethod": "POST",
           "count": 1
         }
@@ -193,12 +218,17 @@
       "transport": "header",
       "specs": [
         {
-          "xrpcMethod": "com.atproto.repo.listRecords",
+          "xrpcMethod": "com.atproto.space.createSpace",
+          "httpMethod": "POST",
+          "count": 1
+        },
+        {
+          "xrpcMethod": "com.atproto.space.listRecords",
           "httpMethod": "GET",
           "count": 1
         },
         {
-          "xrpcMethod": "com.atproto.repo.applyWrites",
+          "xrpcMethod": "com.atproto.space.applyWrites",
           "httpMethod": "POST",
           "count": 1
         }
@@ -212,12 +242,17 @@
       "transport": "header",
       "specs": [
         {
-          "xrpcMethod": "com.atproto.repo.listRecords",
+          "xrpcMethod": "com.atproto.space.createSpace",
+          "httpMethod": "POST",
+          "count": 1
+        },
+        {
+          "xrpcMethod": "com.atproto.space.listRecords",
           "httpMethod": "GET",
           "count": 1
         },
         {
-          "xrpcMethod": "com.atproto.repo.applyWrites",
+          "xrpcMethod": "com.atproto.space.applyWrites",
           "httpMethod": "POST",
           "count": 1
         }
@@ -231,12 +266,17 @@
       "transport": "header",
       "specs": [
         {
-          "xrpcMethod": "com.atproto.repo.listRecords",
+          "xrpcMethod": "com.atproto.space.createSpace",
+          "httpMethod": "POST",
+          "count": 1
+        },
+        {
+          "xrpcMethod": "com.atproto.space.listRecords",
           "httpMethod": "GET",
           "count": 9
         },
         {
-          "xrpcMethod": "com.atproto.repo.applyWrites",
+          "xrpcMethod": "com.atproto.space.applyWrites",
           "httpMethod": "POST",
           "count": 1
         }
@@ -245,17 +285,22 @@
     {
       "nsid": "link.latr.bookmarks.setState",
       "canonicalMethod": "POST",
-      "method": "PATCH",
+      "method": "POST",
       "path": "/xrpc/link.latr.bookmarks.setState",
       "transport": "header",
       "specs": [
         {
-          "xrpcMethod": "com.atproto.repo.getRecord",
+          "xrpcMethod": "com.atproto.space.createSpace",
+          "httpMethod": "POST",
+          "count": 1
+        },
+        {
+          "xrpcMethod": "com.atproto.space.getRecord",
           "httpMethod": "GET",
           "count": 2
         },
         {
-          "xrpcMethod": "com.atproto.repo.applyWrites",
+          "xrpcMethod": "com.atproto.space.applyWrites",
           "httpMethod": "POST",
           "count": 1
         }
@@ -269,12 +314,17 @@
       "transport": "header",
       "specs": [
         {
-          "xrpcMethod": "com.atproto.repo.getRecord",
+          "xrpcMethod": "com.atproto.space.createSpace",
+          "httpMethod": "POST",
+          "count": 1
+        },
+        {
+          "xrpcMethod": "com.atproto.space.getRecord",
           "httpMethod": "GET",
           "count": 2
         },
         {
-          "xrpcMethod": "com.atproto.repo.applyWrites",
+          "xrpcMethod": "com.atproto.space.applyWrites",
           "httpMethod": "POST",
           "count": 1
         }
@@ -288,13 +338,28 @@
       "transport": "body",
       "specs": [
         {
+          "xrpcMethod": "com.atproto.space.createSpace",
+          "httpMethod": "POST",
+          "count": 1
+        },
+        {
           "xrpcMethod": "com.atproto.repo.listRecords",
           "httpMethod": "GET",
           "count": 40
         },
         {
-          "xrpcMethod": "com.atproto.repo.getRecord",
+          "xrpcMethod": "com.atproto.space.listRecords",
           "httpMethod": "GET",
+          "count": 200
+        },
+        {
+          "xrpcMethod": "com.atproto.space.getRecord",
+          "httpMethod": "GET",
+          "count": 76
+        },
+        {
+          "xrpcMethod": "com.atproto.space.applyWrites",
+          "httpMethod": "POST",
           "count": 25
         },
         {

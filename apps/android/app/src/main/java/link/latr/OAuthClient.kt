@@ -14,6 +14,10 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.*
@@ -85,7 +89,9 @@ open class OAuthClient(
 ) {
     val vault = SecureVault(context, vaultNamespace)
     private val nonces = mutableMapOf<String, String>()
-    var session: JSONObject? = runCatching { vault.get("session") }.getOrNull(); private set
+    private val storageSetup = StorageSetup()
+    private val tokenMutex = Mutex()
+    @Volatile var session: JSONObject? = runCatching { vault.get("session") }.getOrNull(); private set
     val did get() = session?.text("did")
     val handle get() = session?.text("handle") ?: did.orEmpty()
     private fun origin(url: String) = java.net.URI(url).let { "${it.scheme}://${it.authority}" }
@@ -158,7 +164,9 @@ open class OAuthClient(
         val state = base64url(ByteArray(32).also(SecureRandom()::nextBytes))
         val pending = JSONObject().put("did", did).put("handle", identifier.trim()).put("pds", pds).put("issuer", issuer).put("tokenEndpoint", https(metadata.getString("token_endpoint"))).put("key", alias).put("verifier", verifier).put("state", state).put("createdAt", System.currentTimeMillis())
         vault.put("pending-auth", pending)
-        val form = FormBody.Builder().add("client_id", BuildConfig.CLIENT_METADATA).add("redirect_uri", BuildConfig.REDIRECT_URI).add("response_type", "code").add("scope", Contracts.scope).add("state", state).add("code_challenge_method", "S256").add("code_challenge", sha256(verifier)).add("login_hint", identifier.trim()).build()
+        val supportsSpaces = withTimeoutOrNull(8_000) { try { request("$pds/xrpc/com.atproto.space.listSpaces") } catch (error: Exception) { if (error is CancellationException) throw error; null } }
+        val requestedScope = if (supportsSpaces != null && Contracts.unsupportedSpaces(supportsSpaces.status, supportsSpaces.json.optString("error"), supportsSpaces.json.optString("message"))) Contracts.scope.split(' ').filterNot { it.startsWith("space:") }.joinToString(" ") else Contracts.scope
+        val form = FormBody.Builder().add("client_id", BuildConfig.CLIENT_METADATA).add("redirect_uri", BuildConfig.REDIRECT_URI).add("response_type", "code").add("scope", requestedScope).add("state", state).add("code_challenge_method", "S256").add("code_challenge", sha256(verifier)).add("login_hint", identifier.trim()).build()
         try {
             val result = checked(dpopRequest(alias, https(metadata.getString("pushed_authorization_request_endpoint")), "POST", form))
             return Uri.parse(https(metadata.getString("authorization_endpoint"))).buildUpon().appendQueryParameter("client_id", BuildConfig.CLIENT_METADATA).appendQueryParameter("request_uri", result.getString("request_uri")).build().toString()
@@ -200,7 +208,7 @@ open class OAuthClient(
         response.text("scope")?.let { target.put("scope", it) }
         vault.put("session", target); session = target
     }
-    suspend fun currentSession(forceRefresh: Boolean = false): JSONObject {
+    suspend fun currentSession(forceRefresh: Boolean = false): JSONObject = tokenMutex.withLock {
         val current = session ?: error("Sign in to continue.")
         if (forceRefresh || current.getLong("expiresAt") <= System.currentTimeMillis() + 60_000) {
             val refresh = current.text("refreshToken") ?: error("Your session expired. Sign in again.")
@@ -210,9 +218,10 @@ open class OAuthClient(
             require(response.optString("token_type").equals("DPoP", true)) { "Invalid refreshed token type." }
             require(response.optString("scope", current.optString("scope")).split(' ').contains("atproto")) { "Refresh removed required ATProto permission." }
             validateTokenResponse(response, initial = false)
+            require(session?.text("did") == current.text("did") && session?.text("key") == current.text("key")) { "The account changed during token refresh." }
             storeTokens(current, response)
         }
-        return session!!
+        session!!
     }
     suspend fun pdsRequest(path: String, method: String = "GET", body: RequestBody? = null): HttpResult {
         var current = currentSession()
@@ -224,32 +233,54 @@ open class OAuthClient(
         checked(response)
         return response
     }
+    open suspend fun ensureStorage(retry: Boolean = false): String {
+        val account = currentSession()
+        val did = account.getString("did")
+        val key = "$did:${account.getString("pds")}"
+        val mode = storageSetup.initialize(key, retry) { operation, cursor ->
+            require(this.did == did) { "The account changed during storage setup." }
+            val page = gatewayRaw(operation, "POST", JSONObject().put("limit", 25).apply { cursor?.let { put("cursor", it) } }, expectedDID = did)
+            require(this.did == did) { "The account changed during storage setup." }
+            StorageMigrationPage(page.optBoolean("ok"), if (page.has("skippedConflict")) page.getInt("skippedConflict") else -1, page.text("cursor"), page.text("storage"))
+        }
+        require(this.did == did) { "The account changed during storage setup." }
+        return mode
+    }
     open suspend fun gateway(operation: String, method: String = "GET", input: JSONObject? = null, query: Map<String, String> = emptyMap()): JSONObject {
+        val expectedDID = did ?: error("Sign in to continue.")
+        return gatewayForAccount(expectedDID, operation, method, input, query)
+    }
+    suspend fun gatewayForAccount(expectedDID: String, operation: String, method: String = "GET", input: JSONObject? = null, query: Map<String, String> = emptyMap()): JSONObject {
+        require(did == expectedDID) { "The account changed before this operation." }
+        val storage = if (operation in listOf("migratePublic", "migrateLegacy")) "space" else ensureStorage()
+        require(did == expectedDID) { "The account changed during storage setup." }
+        return gatewayRaw(operation, method, input, query, storage, expectedDID)
+    }
+    protected open suspend fun gatewayRaw(operation: String, method: String = "GET", input: JSONObject? = null, query: Map<String, String> = emptyMap(), storage: String = "space", expectedDID: String = did ?: error("Sign in to continue.")): JSONObject {
         repeat(2) { attempt ->
             val current = currentSession()
-            val url = Uri.parse(BuildConfig.WEB_ORIGIN + "/api/latr-gateway/xrpc/link.latr.bookmarks.$operation").buildUpon().apply { query.forEach { (key, value) -> appendQueryParameter(key, value) } }.build().toString()
-            val proofs = Contracts.proofPlan(operation).mapIndexed { index, (verb, xrpc) ->
-                val token = current.getString("accessToken")
-                val key = current.getString("key")
-                val pds = current.getString("pds")
-                var nonce: String? = null
-                if (index == 0) {
-                    val read = dpopRequest(key, "$pds/xrpc/com.atproto.repo.listRecords?repo=${Uri.encode(current.getString("did"))}&collection=${Contracts.collection}&limit=1", "GET", null, token)
-                    if (read.status in 200..299) nonce = read.nonce
+            require(current.text("did") == expectedDID && did == expectedDID) { "The account changed before sending this operation." }
+            val namespace = when (operation) { "migratePublic" -> "spaces"; "getPreferences", "setPreferences" -> "preferences"; else -> "bookmarks" }
+            val url = Uri.parse(BuildConfig.WEB_ORIGIN + "/api/latr-gateway/xrpc/link.latr.$namespace.$operation").buildUpon().apply { query.forEach { (key, value) -> appendQueryParameter(key, value) } }.build().toString()
+            val specs = Contracts.proofPlan(operation, storage)
+            val pds = current.getString("pds")
+            val token = current.getString("accessToken")
+            val signingKey = current.getString("key")
+            val nonce = if (specs.isEmpty()) null else {
+                val read = dpopRequest(signingKey, "$pds/xrpc/com.atproto.repo.listRecords?repo=${Uri.encode(current.getString("did"))}&collection=${Contracts.collection}&limit=1", "GET", null, token)
+                if (read.status in 200..299) read.nonce ?: synchronized(nonces) { nonces[origin(pds)] }
+                else {
+                    val probe = dpopRequest(signingKey, "$pds/xrpc/com.atproto.repo.createRecord", "POST", "{}".toRequestBody("application/json".toMediaType()), token)
+                    require(probe.status in listOf(400, 422)) { "The PDS could not authorize nonce preparation." }
+                    probe.nonce ?: synchronized(nonces) { nonces[origin(pds)] }
                 }
-                if (nonce == null) {
-                    // A deliberately invalid body advances the nonce without any repository mutation.
-                    val probeMethod = if (verb == "GET") "com.atproto.repo.createRecord" else xrpc
-                    val probe = dpopRequest(key, "$pds/xrpc/$probeMethod", "POST", "{}".toRequestBody("application/json".toMediaType()), token)
-                    require(probe.status in listOf(200, 400, 422)) { "The PDS could not authorize nonce preparation." }
-                    nonce = probe.nonce ?: synchronized(nonces) { nonces[origin(pds)] }
-                }
-                require(nonce != null) { "The PDS did not provide a DPoP nonce. Retry the save." }
-                vault.proof(key, verb, "$pds/xrpc/$xrpc", token, nonce)
-            }.joinToString(",")
+            }
+            require(specs.isEmpty() || nonce != null) { "The PDS did not provide a DPoP nonce. Retry the save." }
+            val proofs = specs.joinToString(",") { (verb, xrpc) -> vault.proof(signingKey, verb, "$pds/xrpc/$xrpc", token, nonce) }
             val payload = JSONObject(input?.toString() ?: "{}")
             val headers = mutableMapOf("X-Latr-User-Authorization" to "DPoP ${current.getString("accessToken")}", "X-Latr-User-DPoP" to vault.proof(current.getString("key"), method, url, current.getString("accessToken"), synchronized(nonces) { nonces[origin(url)] }))
-            if (operation == "migrateLegacy") payload.put("upstreamDpopProof", proofs) else if (proofs.isNotEmpty()) headers["X-ATProto-Upstream-DPoP"] = proofs
+            if (operation in listOf("migrateLegacy", "migratePublic")) payload.put("upstreamDpopProof", proofs) else if (proofs.isNotEmpty()) headers["X-ATProto-Upstream-DPoP"] = proofs
+            require(did == expectedDID) { "The account changed while preparing this operation." }
             if (session?.text("accessToken") != current.text("accessToken")) return@repeat
             val response = request(url, method, if (method == "GET") null else payload.toString().toRequestBody("application/json".toMediaType()), headers)
             if (attempt == 0 && response.status == 401) {
@@ -273,5 +304,6 @@ open class OAuthClient(
         vault.get("pending-auth")?.text("key")?.let(vault::deleteKey)
         vault.put("session", null); vault.put("pending-auth", null); vault.put("completed-auth", null); session = null
         synchronized(nonces) { nonces.clear() }
+        storageSetup.clear()
     }
 }

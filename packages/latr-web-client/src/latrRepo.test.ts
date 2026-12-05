@@ -1,3 +1,4 @@
+import { initializeStorage } from "./storageInitialization";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 
@@ -34,7 +35,7 @@ afterEach(() => {
 function mockOAuthSession(
   handler: (url: string, init?: RequestInit) => Promise<Response>
 ): OAuthSession {
-  return {
+  const session = {
     did: "did:plc:viewer",
     fetchHandler: handler,
     getTokenInfo: async () => ({
@@ -61,10 +62,14 @@ function mockOAuthSession(
       },
     },
   } as unknown as OAuthSession;
+  // These facade tests start with an initialized account. Bootstrap ordering and
+  // failures are exercised separately in storageInitialization.test.ts.
+  void initializeStorage(session, async () => ({ ok: true, skippedConflict: 0, storage: "space" }));
+  return session;
 }
 
 describe("LatrRepo Gateway Facade", () => {
-  test("listSavedItems migrates, synchronizes metadata, then reads saved items", async () => {
+  test("initialized listSavedItems synchronizes private metadata without restarting migration", async () => {
     const calls: string[] = [];
     globalThis.fetch = (async (url, init) => {
       calls.push(`${init?.method ?? "GET"} ${url}`);
@@ -82,7 +87,7 @@ describe("LatrRepo Gateway Facade", () => {
         JSON.stringify({
           bookmarks: [
             {
-              uri: "at://did:plc:viewer/community.lexicon.bookmarks.bookmark/item1",
+              uri: "at:space/did:plc:viewer/link.latr.personal/self/did:plc:viewer/community.lexicon.bookmarks.bookmark/item1",
               cid: "cid",
               value: {
                 $type: "community.lexicon.bookmarks.bookmark",
@@ -105,13 +110,7 @@ describe("LatrRepo Gateway Facade", () => {
     const repo = new LatrRepo(oauth, "did:plc:viewer");
     const items = await repo.listSavedItems();
     expect(items).toHaveLength(1);
-    expect(
-      calls.some(
-        (call) =>
-          call.startsWith("POST") &&
-          call.includes("127.0.0.1:8080/xrpc/link.latr.bookmarks.migrateLegacy")
-      )
-    ).toBe(true);
+    expect(calls.some((call) => call.includes("migrateLegacy") || call.includes("migratePublic"))).toBe(false);
     expect(
       calls.some(
         (call) =>
@@ -126,14 +125,12 @@ describe("LatrRepo Gateway Facade", () => {
           call.includes("127.0.0.1:8080/xrpc/link.latr.bookmarks.listBookmarks")
       )
     ).toBe(true);
-    const migrationIndex = calls.findIndex((call) => call.includes("/xrpc/link.latr.bookmarks.migrateLegacy"));
     const syncIndex = calls.findIndex((call) => call.includes("/xrpc/link.latr.bookmarks.syncMetadata"));
     const listIndex = calls.findIndex((call) => call.includes("/xrpc/link.latr.bookmarks.listBookmarks"));
-    expect(migrationIndex).toBeLessThan(syncIndex);
     expect(syncIndex).toBeLessThan(listIndex);
   });
 
-  test("listSavedItems skips migrate when lexicon migration already completed", async () => {
+  test("listSavedItems reads normally after account storage initialization", async () => {
     markLexiconMigrationComplete("did:plc:viewer");
     const calls: string[] = [];
     globalThis.fetch = (async (url, init) => {
@@ -345,7 +342,7 @@ describe("LatrRepo Gateway Facade", () => {
     await repo.listSavedItemsPage({ limit: 50 });
     await repo.listSavedItems();
 
-    expect(proofHeaders.map((value) => value.split(",").length)).toEqual([10, 9, 10, 9]);
+    expect(proofHeaders.map((value) => value.split(",").length)).toEqual([11, 10, 11, 10]);
   });
 
   test("metadata sync failure does not block listing and retries on refresh", async () => {

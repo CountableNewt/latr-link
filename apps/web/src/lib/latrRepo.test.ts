@@ -1,3 +1,4 @@
+import { initializeStorage } from "../../../../packages/latr-web-client/src/storageInitialization";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import { configureLatrGateway } from "latr-web-client/latrGatewayConfig";
@@ -23,7 +24,7 @@ afterEach(() => {
 function mockOAuthSession(
   handler: (url: string, init?: RequestInit) => Promise<Response>
 ): OAuthSession {
-  return {
+  const session = {
     did: "did:plc:viewer",
     fetchHandler: handler,
     getTokenInfo: async () => ({
@@ -50,10 +51,14 @@ function mockOAuthSession(
       },
     },
   } as unknown as OAuthSession;
+  // These facade tests start with an initialized account. Bootstrap ordering and
+  // failures are exercised separately in storageInitialization.test.ts.
+  void initializeStorage(session, async () => ({ ok: true, skippedConflict: 0, storage: "space" }));
+  return session;
 }
 
 describe("Latrrepo Gateway Facade", () => {
-  test("listSavedItems migrates legacy lexicons then reads saved items", async () => {
+  test("initialized listSavedItems reads private data without restarting migration", async () => {
     const calls: string[] = [];
     globalThis.fetch = (async (url, init) => {
       calls.push(`${init?.method ?? "GET"} ${url}`);
@@ -71,7 +76,7 @@ describe("Latrrepo Gateway Facade", () => {
         JSON.stringify({
           bookmarks: [
             {
-              uri: "at://did:plc:viewer/community.lexicon.bookmarks.bookmark/item1",
+              uri: "at:space/did:plc:viewer/link.latr.personal/self/did:plc:viewer/community.lexicon.bookmarks.bookmark/item1",
               cid: "cid",
               value: {
                 $type: "community.lexicon.bookmarks.bookmark",
@@ -94,13 +99,7 @@ describe("Latrrepo Gateway Facade", () => {
     const repo = new LatrRepo(oauth, "did:plc:viewer");
     const items = await repo.listSavedItems();
     expect(items).toHaveLength(1);
-    expect(
-      calls.some(
-        (call) =>
-          call.startsWith("POST") &&
-          call.includes("127.0.0.1:8080/xrpc/link.latr.bookmarks.migrateLegacy")
-      )
-    ).toBe(true);
+    expect(calls.some((call) => call.includes("migrateLegacy") || call.includes("migratePublic"))).toBe(false);
     expect(
       calls.some(
         (call) =>

@@ -18,10 +18,13 @@ final class AppModel {
     var notice: String?
     var loading = false
     var signingIn = false
-    var migrationStatus = "Not checked"
+    var migrationStatus = "Spaces initialize automatically. Public bookmarks remain available on PDSes that do not support spaces."
     var tagProgress: String?
     private var authPresenter: AuthenticationPresenter?
     private var accountGeneration = UUID()
+    private var preferencesTask: Task<Void, Never>?
+    private var loadingPreferences = false
+    private var preferencesLoadGeneration: UUID?
 
     init() {
         do {
@@ -51,10 +54,6 @@ final class AppModel {
                 archivedDates = (UserDefaults.standard.dictionary(forKey: archiveDatesKey) as? [String: String]) ?? [:]
             }
             await activate()
-            if session != nil {
-                do { try await runtime.library.migrateLegacyIfNeeded(); migrationStatus = "Up to date" }
-                catch { migrationStatus = "Needs retry: \(error.localizedDescription)" }
-            }
         } catch { self.error = error.localizedDescription }
     }
 
@@ -62,12 +61,88 @@ final class AppModel {
         guard let runtime, session != nil else { return }
         let generation = accountGeneration
         do {
+            let storage = try await runtime.library.ensurePersonalStorage(expectedDID: session?.did)
+            guard generation == accountGeneration else { return }
+            migrationStatus = storage == .public
+                ? "This PDS does not support spaces. Bookmarks use the public repository; preferences stay on this device."
+                : "Your personal space is ready. Verified public originals have been removed."
+        } catch {
+            guard generation == accountGeneration else { return }
+            self.error = error.localizedDescription
+            return
+        }
+        await synchronizePreferences()
+        do {
             try? await runtime.library.drainPendingSaves()
             let saves = try await runtime.library.pendingSaves()
             guard generation == accountGeneration else { return }
             pending = saves.filter { $0.did == nil || $0.did == session?.did }
         } catch { self.error = error.localizedDescription }
         await refresh()
+    }
+
+    func synchronizePreferences() async {
+        guard let runtime, let did = session?.did else { return }
+        let generation = accountGeneration
+        guard preferencesLoadGeneration != generation else { return }
+        preferencesLoadGeneration = generation
+        loadingPreferences = true
+        defer {
+            if preferencesLoadGeneration == generation {
+                preferencesLoadGeneration = nil
+                loadingPreferences = false
+            }
+        }
+        do {
+            if let preferences = try await runtime.library.preferences() {
+                guard generation == accountGeneration, session?.did == did else { return }
+                UserDefaults.standard.set(preferences.theme, forKey: "appearance")
+                UserDefaults.standard.set(preferences.font, forKey: "fontDesign")
+                UserDefaults.standard.set(preferences.boldText, forKey: "boldText")
+                UserDefaults.standard.set(did, forKey: "latr.preferences.owner")
+            } else {
+                guard generation == accountGeneration, session?.did == did else { return }
+                let owner = UserDefaults.standard.string(forKey: "latr.preferences.owner")
+                let preferences = owner == nil || owner == did ? currentPreferences : NativePreferences()
+                UserDefaults.standard.set(did, forKey: "latr.preferences.owner")
+                try await runtime.library.setPreferences(preferences, expectedDID: did)
+                guard generation == accountGeneration, session?.did == did else { return }
+                UserDefaults.standard.set(preferences.theme, forKey: "appearance")
+                UserDefaults.standard.set(preferences.font, forKey: "fontDesign")
+                UserDefaults.standard.set(preferences.boldText, forKey: "boldText")
+                UserDefaults.standard.set(did, forKey: "latr.preferences.owner")
+            }
+        } catch {
+            guard generation == accountGeneration else { return }
+            self.error = error.localizedDescription
+        }
+    }
+
+    private var currentPreferences: NativePreferences {
+        NativePreferences(theme: UserDefaults.standard.string(forKey: "appearance") ?? "system",
+                          font: UserDefaults.standard.string(forKey: "fontDesign") ?? "sans",
+                          boldText: UserDefaults.standard.bool(forKey: "boldText"))
+    }
+
+    func preferencesChanged() {
+        guard !loadingPreferences, let runtime, let did = session?.did else { return }
+        preferencesTask?.cancel()
+        let preferences = currentPreferences
+        UserDefaults.standard.set(did, forKey: "latr.preferences.owner")
+        let generation = accountGeneration
+        preferencesTask = Task {
+            do {
+                try await Task.sleep(for: .milliseconds(300))
+                guard generation == accountGeneration, session?.did == did else { return }
+                try await runtime.library.setPreferences(preferences, expectedDID: did)
+                guard generation == accountGeneration, session?.did == did else { return }
+                UserDefaults.standard.set(did, forKey: "latr.preferences.owner")
+            } catch is CancellationError { }
+            catch {
+                guard generation == accountGeneration else { return }
+                self.error = error.localizedDescription
+            }
+        }
     }
 
     func refreshPending() async {
@@ -95,7 +170,6 @@ final class AppModel {
             guard generation == accountGeneration else { return }
             session = authenticated
             await activate()
-            await migrate()
         } catch let authError as ASWebAuthenticationSessionError where authError.code == .canceledLogin {
             try? await runtime.oauth.cancelAuthorization()
             notice = "Sign-in cancelled."
@@ -116,7 +190,6 @@ final class AppModel {
             guard generation == accountGeneration else { return }
             session = authenticated
             await activate()
-            await migrate()
         } catch { self.error = error.localizedDescription }
     }
 
@@ -180,18 +253,16 @@ final class AppModel {
 
     func migrate() async {
         guard let runtime else { return }
-        migrationStatus = "Importing legacy saves…"
+        migrationStatus = "Preparing account storage…"
         do {
             try await runtime.library.migrateLegacy()
-            migrationStatus = "Updating page metadata…"
-            try await runtime.library.syncMetadata()
-            migrationStatus = "Up to date"
-            await refresh()
+            await activate()
         } catch { migrationStatus = "Needs retry: \(error.localizedDescription)" }
     }
 
     func signOut() async {
         guard let runtime else { return }
+        preferencesTask?.cancel()
         accountGeneration = UUID()
         do { try await runtime.oauth.signOut(); session = nil; bookmarks = []; pending = []; archivedDates = [:]; cursor = nil }
         catch { self.error = error.localizedDescription }

@@ -32,6 +32,21 @@ public actor NativeStore {
             guard sqlite3_step(statement) == SQLITE_DONE else { throw Self.failure(db) }
         }
     }
+    /// Clear an acknowledged outbox entry without deleting a newer replacement.
+    func remove<Value: Decodable & Equatable & Sendable>(_ key: String, matching expected: Value) throws {
+        try Self.withDatabase(databaseURL) { db in
+            try Self.execute(db, "BEGIN IMMEDIATE")
+            do {
+                if let data = try Self.read(db, key: key), try JSONDecoder().decode(Value.self, from: data) == expected {
+                    let statement = try Self.prepare(db, "DELETE FROM records WHERE key = ?")
+                    defer { sqlite3_finalize(statement) }
+                    Self.bind(key, at: 1, in: statement)
+                    guard sqlite3_step(statement) == SQLITE_DONE else { throw Self.failure(db) }
+                }
+                try Self.execute(db, "COMMIT")
+            } catch { try? Self.execute(db, "ROLLBACK"); throw error }
+        }
+    }
     public func pendingSaves(environment: NativeEnvironment) throws -> [PendingSave] {
         try Self.withDatabase(databaseURL) { db in
             let statement = try Self.prepare(db, "SELECT payload FROM records WHERE key LIKE 'pending:%' ORDER BY key")

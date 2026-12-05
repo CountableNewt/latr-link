@@ -1,28 +1,9 @@
-# LatrKit developer console (`latrkit.dev`)
+# Retired developer console
 
-The developer portal lives at **`apps/latrkit-dev`** in this monorepo. The former
-standalone repository is retained as migration history but is no longer the
-deployment source.
+The LatrKit developer console and public client/API-key registration service are retired. The `apps/latrkit-dev` application has been removed from this repository and its build pipeline.
 
-Sign in with ATProto OAuth, register gateway clients, issue split-header API keys (`X-Latr-Client-Id` + `X-Latr-API-Key`), and review usage counters. The Swift gateway in this monorepo (`services/latr-gateway`) implements the management APIs.
+L@tr.link bookmarks remain on the signed-in user’s PDS. The application uses the bookmark XRPC service with viewer OAuth/DPoP and server-configured official credentials; it does not issue developer API keys.
 
-## Local development
+Provisioned developer credentials are no longer resolved from a database. Selected existing first-party credentials remain accepted only through internal environment configuration, including retained hashes for rotation. No developer account or key issuance API is deployed.
 
-```bash
-# Gateway (this monorepo)
-cd services/latr-gateway && swift run LatrGateway
-
-# Console (this monorepo)
-cd apps/latrkit-dev && bun run dev   # http://127.0.0.1:3001
-```
-
-## Gateway configuration
-
-| Variable | Description |
-|----------|-------------|
-| `LATR_GATEWAY_DEVELOPER_STORE_PATH` | JSON persistence for clients/keys/usage |
-| `DATABASE_URL` | Railway Postgres; Gateway applies the migration history before deployment |
-
-See [`docs/architecture/latr-gateway.md`](../architecture/latr-gateway.md), the
-[Railway runbook](../deployment/railway.md), and
-[`apps/latrkit-dev/README.md`](../../apps/latrkit-dev/README.md).
+The completed Vercel cutover redirected `latrkit.dev` and `testing.latrkit.dev` to `latr.link` and stopped the former Railway console services. Retained Railway configuration, volumes and backups are historical rollback resources. See [cutover evidence](../deployment/vercel-migration.md).

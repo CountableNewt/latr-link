@@ -24,7 +24,7 @@ class TransportIntegrationTest {
         vault.put("session", JSONObject().put("did", "did:plc:fixture").put("handle", "fixture.test").put("pds", "https://pds.example").put("issuer", "https://auth.example").put("tokenEndpoint", "https://auth.example/token").put("key", vault.createSigningKey()).put("accessToken", "fixture-access-token").put("refreshToken", "fixture-refresh-token").put("scope", Contracts.scope).put("expiresAt", System.currentTimeMillis() + 3_600_000))
         return OAuthClient(context, client, namespace)
     }
-    private fun response(request: okhttp3.Request, json: String, code: Int = 200) = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("Fixture").header("DPoP-Nonce", "nonce-${UUID.randomUUID()}").body(json.toResponseBody()).build()
+    private fun response(request: okhttp3.Request, json: String, code: Int = 200) = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("Fixture").header("DPoP-Nonce", "nonce-${UUID.randomUUID()}").body((if (request.url.encodedPath.endsWith("/link.latr.spaces.migratePublic") || request.url.encodedPath.endsWith("/link.latr.bookmarks.migrateLegacy")) "{\"ok\":true,\"skippedConflict\":0}" else json).toResponseBody()).build()
     private val saved = """{"uri":"at://did:plc:fixture/community.lexicon.bookmarks.bookmark/a","cid":"bafyfixture","value":{"subject":"https://example.com/A","createdAt":"2026-09-14T00:00:00Z","tags":["News"]}}"""
     @Test fun gatewayMintsOrderedFreshProofsAndDoesNotShipAppCredentials() = runBlocking {
         val requests = mutableListOf<okhttp3.Request>()
@@ -40,11 +40,11 @@ class TransportIntegrationTest {
             assertNull(gateway.header("X-Latr-Client-Id"))
             val proofs = gateway.header("X-ATProto-Upstream-DPoP")!!.split(',')
             val claims = proofs.map { JSONObject(String(java.util.Base64.getUrlDecoder().decode(it.split('.')[1]))) }
-            assertEquals(11, proofs.size)
-            assertEquals(11, claims.map { it.getString("jti") }.distinct().size)
+            assertEquals(12, proofs.size)
+            assertEquals(12, claims.map { it.getString("jti") }.distinct().size)
             assertEquals(Contracts.proofPlan("saveBookmark").map { it.first }, claims.map { it.getString("htm") })
             assertEquals(Contracts.proofPlan("saveBookmark").map { "https://pds.example/xrpc/${it.second}" }, claims.map { it.getString("htu") })
-            assertEquals(12, requests.size)
+            assertEquals(1, requests.count { it.url.encodedPath.endsWith("/link.latr.bookmarks.saveBookmark") })
         } finally { auth.signOut() }
     }
     @Test fun offlineQueuePreservesTagsThenRetriesWithoutDuplication() = runBlocking {
@@ -157,6 +157,7 @@ class TransportIntegrationTest {
             val request = chain.request()
             requests += request
             if (request.url.host == "pds.example") response(request, """{"records":[]}""")
+            else if (request.url.encodedPath.endsWith("/link.latr.spaces.migratePublic") || request.url.encodedPath.endsWith("/link.latr.bookmarks.migrateLegacy")) response(request, "{\"ok\":true,\"skippedConflict\":0}")
             else if (calls++ == 0) response(request, """{"error":"use_dpop_nonce"}""", 401).also { issuedNonce = it.header("DPoP-Nonce") }
             else {
                 val proof = request.header("X-Latr-User-DPoP")!!
@@ -174,22 +175,23 @@ class TransportIntegrationTest {
     @Test fun migrationConflictsRemainRetryableInsteadOfBeingMarkedComplete() = runBlocking {
         val namespace = "migration-test-${UUID.randomUUID()}"
         val vault = SecureVault(context, namespace)
-        vault.put("session", JSONObject().put("did", "did:plc:fixture").put("key", vault.createSigningKey()))
+        vault.put("session", JSONObject().put("did", "did:plc:fixture").put("pds", "https://pds.example").put("expiresAt", System.currentTimeMillis() + 3_600_000).put("key", vault.createSigningKey()))
         var conflicts = 1
+        var calls = 0
         val auth = object : OAuthClient(context, vaultNamespace = namespace) {
-            override suspend fun gateway(operation: String, method: String, input: JSONObject?, query: Map<String, String>): JSONObject {
-                assertEquals("migrateLegacy", operation)
-                return JSONObject().put("skippedConflict", conflicts)
+            override suspend fun gatewayRaw(operation: String, method: String, input: JSONObject?, query: Map<String, String>, storage: String, expectedDID: String): JSONObject {
+                calls++
+                return JSONObject().put("ok", true).put("skippedConflict", conflicts)
             }
         }
         val db = Room.inMemoryDatabaseBuilder(context, LibraryDatabase::class.java).build()
         try {
             val repo = LibraryRepository(auth, db.library())
             try { repo.migrate {}; fail("Expected retryable conflict") } catch (_: IllegalArgumentException) { }
-            assertFalse(vault.get("migration-did:plc:fixture")!!.getBoolean("complete"))
+            assertEquals(1, calls)
             conflicts = 0
             repo.migrate {}
-            assertTrue(vault.get("migration-did:plc:fixture")!!.getBoolean("complete"))
+            assertEquals(3, calls)
         } finally { auth.signOut(); db.close() }
     }
     @Test fun cancellationClearsOnlyTheMatchingPendingTransactionAndPreservesDraft() {

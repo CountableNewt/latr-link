@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 object Contracts {
-    const val scope = "atproto repo:community.lexicon.bookmarks.bookmark?action=create&action=update&action=delete include:link.latr.authFull repo:link.latr.saved.external?action=delete repo:link.latr.saved.item?action=delete repo:com.latr.saved.external?action=delete repo:com.latr.saved.item?action=delete include:app.userinput.authFull blob:*/*"
+    const val scope = "atproto space:link.latr.personal?manage=create&collection=community.lexicon.bookmarks.bookmark&collection=link.latr.bookmarks.metadata&collection=link.latr.actor.preferences repo:community.lexicon.bookmarks.bookmark?action=create&action=update&action=delete include:link.latr.authFull repo:link.latr.saved.external?action=delete repo:link.latr.saved.item?action=delete repo:com.latr.saved.external?action=delete repo:com.latr.saved.item?action=delete include:app.userinput.authFull blob:*/*"
     const val collection = "community.lexicon.bookmarks.bookmark"
     const val boardDid = "did:plc:qy5pluw2bsuq2x6albsgkvx3"
     const val boardKey = "3msgeiqdplp2m"
@@ -42,10 +42,23 @@ object Contracts {
         return result
     }
     fun authoredTags(text: String) = tags(text.split(',').map(String::trim).filter(String::isNotEmpty), ::graphemeCount)
-    fun proofPlan(operation: String): List<Pair<String, String>> {
-        fun get(name: String, count: Int) = List(count) { "GET" to "com.atproto.repo.$name" }
-        fun write(count: Int = 1) = List(count) { "POST" to "com.atproto.repo.applyWrites" }
-        return when (operation) {
+    fun ownsBookmark(uri: String, did: String): Boolean {
+        val prefixes = listOf("at:space/$did/link.latr.personal/self/$did/$collection/", "at://$did/$collection/")
+        val prefix = prefixes.firstOrNull(uri::startsWith) ?: return false
+        val key = uri.removePrefix(prefix)
+        return key.isNotEmpty() && key.length <= 512 && key !in listOf(".", "..") && key.all { it.isLetterOrDigit() && it.code < 128 || it in "._~:-" }
+    }
+    fun unsupportedSpaces(status: Int, error: String, message: String = ""): Boolean =
+        status in listOf(400, 404, 501) && (error in setOf("MethodNotImplemented", "MethodNotFound", "UnknownMethod", "NotImplemented", "XRPCNotSupported", "XrpcNotSupported") || status == 404 && error == "InvalidRequest" && message == "Unknown handler")
+    fun proofPlan(operation: String, storage: String = "space"): List<Pair<String, String>> {
+        fun get(name: String, count: Int, namespace: String = "space") = List(count) { "GET" to "com.atproto.$namespace.$name" }
+        fun write(count: Int = 1, namespace: String = "space") = List(count) { "POST" to "com.atproto.$namespace.applyWrites" }
+        val create = listOf("POST" to "com.atproto.space.createSpace")
+        if (operation == "migratePublic") return create + get("listRecords", 1, "repo") + get("getRecord", 25, "repo") + get("getRecord", 101) + write(25) + write(25, "repo")
+        if (operation == "migrateLegacy") return create + get("listRecords", 40, "repo") + get("listRecords", 200) + get("getRecord", 76) + write(25) + write(25, "repo")
+        if (operation == "getPreferences") return create + get("getRecord", 1)
+        if (operation == "setPreferences") return create + get("getRecord", 1) + write()
+        val specs = when (operation) {
             "listBookmarks" -> get("listRecords", 9)
             "listTags" -> get("listRecords", 1)
             "getBookmark" -> get("listRecords", 8) + get("getRecord", 1)
@@ -54,9 +67,9 @@ object Contracts {
             "setState", "deleteBookmark" -> get("getRecord", 2) + write()
             "renameTag", "deleteTag" -> get("listRecords", 1) + write()
             "syncMetadata" -> get("listRecords", 9) + write()
-            "migrateLegacy" -> get("listRecords", 40) + get("getRecord", 25) + write(25)
-            else -> emptyList()
+            else -> return emptyList()
         }
+        return if (storage == "public") get("listRecords", 1) + get("getRecord", 1) + specs.map { (verb, nsid) -> verb to nsid.replace("com.atproto.space.", "com.atproto.repo.") } else create + specs
     }
 }
 fun graphemeCount(value: String): Int {

@@ -1,5 +1,6 @@
 import { BrowserOAuthClient, type OAuthSession } from "@atproto/oauth-client-browser";
 
+import { authorizationScopes } from "latr-web-client/authorizationScopes";
 import { AT_PROTO_OAUTH_SCOPES } from "latr-web-client/atprotoOAuthScopes";
 import { BSKY_APPVIEW_PUBLIC } from "latr-web-client/resolveSaveInput";
 
@@ -66,8 +67,9 @@ export async function createExtensionAuthorizationUrl(
 ): Promise<string> {
   const client = await getExtensionOAuthClient();
   const redirectUri = extensionOAuthRedirectUri();
+  const scope = await authorizationScopes(client, handle, AT_PROTO_OAUTH_SCOPES);
   const url = await client.authorize(handle, {
-    scope: AT_PROTO_OAUTH_SCOPES,
+    scope,
     redirect_uri: redirectUri as Parameters<
       BrowserOAuthClient["signInRedirect"]
     >[1] extends { redirect_uri?: infer R } | undefined

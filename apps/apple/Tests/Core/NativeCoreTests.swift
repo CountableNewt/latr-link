@@ -234,16 +234,16 @@ private func testLibrary(directory: URL, vault: MemorySessionVault, http: Gatewa
     _ = try await transport.send(method: .setBookmarkState, parameters: [], body: Data("{}".utf8))
     let requests = await http.requests
     let sent = try #require(requests.last)
-    #expect(sent.httpMethod == "PATCH")
+    #expect(sent.httpMethod == "POST")
     #expect(sent.value(forHTTPHeaderField: "X-Latr-Official-Client") == nil)
     let gatewayProof = try #require(sent.value(forHTTPHeaderField: "X-Latr-User-DPoP"))
     #expect(try jwtObject(gatewayProof, index: 1)["htu"] as? String == sent.url!.absoluteString)
-    #expect(try jwtObject(gatewayProof, index: 1)["htm"] as? String == "PATCH")
+    #expect(try jwtObject(gatewayProof, index: 1)["htm"] as? String == "POST")
     let proofs = try #require(sent.value(forHTTPHeaderField: "X-ATProto-Upstream-DPoP")).split(separator: ",").map(String.init)
-    #expect(proofs.count == 3)
-    #expect(try proofs.map { try jwtObject($0, index: 1)["htm"] as? String } == ["GET", "GET", "POST"])
+    #expect(proofs.count == 4)
+    #expect(try proofs.map { try jwtObject($0, index: 1)["htm"] as? String } == ["POST", "GET", "GET", "POST"])
     #expect(requests.first?.httpMethod == nil || requests.first?.httpMethod == "GET")
-    #expect(try Set(proofs.map { try jwtObject($0, index: 1)["nonce"] as? String }).count == 3)
+    #expect(try Set(proofs.map { try jwtObject($0, index: 1)["nonce"] as? String }).count == 4)
 }
 @Test func paginationTagCountsAndExport() async throws {
     let directory = try temporaryDirectory(); defer { try? FileManager.default.removeItem(at: directory) }
@@ -320,7 +320,12 @@ private func testLibrary(directory: URL, vault: MemorySessionVault, http: Gatewa
     #expect(request.value(forHTTPHeaderField: "X-ATProto-Upstream-DPoP") == nil)
     let body = try #require(JSONSerialization.jsonObject(with: request.httpBody!) as? [String: Any])
     let pool = try #require(body["upstreamDpopProof"] as? String)
-    #expect(pool.split(separator: ",").count == 90)
+    #expect(pool.split(separator: ",").count == 367)
+    let copyRequest = try #require(await http.requests.last { $0.url!.lastPathComponent == "link.latr.spaces.migratePublic" })
+    #expect(copyRequest.value(forHTTPHeaderField: "X-ATProto-Upstream-DPoP") == nil)
+    let copyBody = try #require(JSONSerialization.jsonObject(with: copyRequest.httpBody!) as? [String: Any])
+    #expect((copyBody["upstreamDpopProof"] as? String)?.split(separator: ",").count == 178)
+    #expect(copyBody["deleteSource"] == nil)
     let before = await http.requests.count
     try await library.migrateLegacyIfNeeded()
     #expect(await http.requests.count == before)

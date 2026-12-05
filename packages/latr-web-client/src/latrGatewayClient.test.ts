@@ -1,3 +1,4 @@
+import { initializeStorage } from "./storageInitialization";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { OAuthSession } from "@atproto/oauth-client-browser";
 import {
@@ -43,11 +44,12 @@ afterEach(() => {
 
 function mockOAuthSession(
   handler: (url: string, init?: RequestInit) => Promise<Response>,
-  onJwtClaims?: (claims: Record<string, string | number>) => void
+  onJwtClaims?: (claims: Record<string, string | number>) => void,
+  initialized = true
 ): OAuthSession {
   let proofCount = 0;
 
-  return {
+  const session = {
     did: "did:plc:viewer",
     fetchHandler: handler,
     getTokenInfo: async () => ({
@@ -78,6 +80,10 @@ function mockOAuthSession(
       },
     },
   } as unknown as OAuthSession;
+  // These facade tests start with an initialized account. Bootstrap ordering and
+  // failures are exercised separately in storageInitialization.test.ts.
+  if (initialized) void initializeStorage(session, async () => ({ ok: true, skippedConflict: 0, storage: "space" }));
+  return session;
 }
 
 describe("latrGatewayFetch upstream proofs", () => {
@@ -115,121 +121,6 @@ describe("latrGatewayFetch upstream proofs", () => {
     expect(isLatrGatewayConflictError(new Error("Conflict"))).toBe(false);
   });
 
-  test("XRPC listItems sends list-only upstream proofs", async () => {
-    let upstreamHeader = "";
-    globalThis.fetch = (async (_url, init) => {
-      upstreamHeader = String(
-        new Headers(init?.headers).get(LATR_UPSTREAM_DPOP_HEADER) ?? ""
-      );
-      return new Response(JSON.stringify({ records: [] }), { status: 200 });
-    }) as typeof fetch;
-    const oauth = mockOAuthSession(async () =>
-      new Response(JSON.stringify({ error: "Use DPoP nonce" }), {
-        status: 400,
-        headers: { "DPoP-Nonce": "fresh-pds-nonce" },
-      })
-    );
-
-    await latrGatewayFetch(
-      oauth,
-      `${latrXrpcPath(LATR_XRPC.listItems)}?limit=100`,
-      { method: "GET" }
-    );
-
-    expect(upstreamHeader.split(",")).toHaveLength(1);
-  });
-
-  test("XRPC setState sends getRecord and putRecord proof pool", async () => {
-    let upstreamHeader = "";
-    globalThis.fetch = (async (_url, init) => {
-      upstreamHeader = String(
-        new Headers(init?.headers).get(LATR_UPSTREAM_DPOP_HEADER) ?? ""
-      );
-      return new Response(JSON.stringify({ ok: true }), { status: 200 });
-    }) as typeof fetch;
-    const oauth = mockOAuthSession(async () =>
-      new Response(JSON.stringify({ error: "Use DPoP nonce" }), {
-        status: 400,
-        headers: { "DPoP-Nonce": "fresh-pds-nonce" },
-      })
-    );
-
-    await latrGatewayFetch(oauth, latrXrpcPath(LATR_XRPC.setState), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ itemRkey: "abc", state: "archived" }),
-    });
-
-    expect(upstreamHeader.split(",")).toHaveLength(4);
-  });
-
-  test("GET /v1/latr/saves sends list-only upstream proofs", async () => {
-    let upstreamHeader = "";
-
-    globalThis.fetch = (async (_url, init) => {
-      upstreamHeader = String(
-        new Headers(init?.headers).get(LATR_UPSTREAM_DPOP_HEADER) ?? ""
-      );
-      return new Response(JSON.stringify({ records: [] }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
-    }) as typeof fetch;
-
-    const oauth = mockOAuthSession(async () => {
-      return new Response(JSON.stringify({ error: "Use DPoP nonce" }), {
-        status: 400,
-        headers: { "DPoP-Nonce": "fresh-pds-nonce" },
-      });
-    });
-
-    await latrGatewayFetch(oauth, "/v1/latr/saves", { method: "GET" });
-
-    expect(upstreamHeader.split(",")).toHaveLength(8);
-  });
-
-  test("POST /v1/latr/migrate-lexicons sends migration upstream proofs", async () => {
-    let upstreamHeader = "";
-    let contentType = "";
-    let requestBody = "";
-
-    globalThis.fetch = (async (_url, init) => {
-      const headers = new Headers(init?.headers);
-      upstreamHeader = String(headers.get(LATR_UPSTREAM_DPOP_HEADER) ?? "");
-      contentType = String(headers.get("Content-Type") ?? "");
-      requestBody = String(init?.body ?? "");
-      return new Response(
-        JSON.stringify({
-          ok: true,
-          externalCopied: 0,
-          itemsCopied: 0,
-          externalDeleted: 0,
-          itemsDeleted: 0,
-        }),
-        {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        }
-      );
-    }) as typeof fetch;
-
-    const oauth = mockOAuthSession(async () => {
-      return new Response(JSON.stringify({ error: "Use DPoP nonce" }), {
-        status: 400,
-        headers: { "DPoP-Nonce": "fresh-pds-nonce" },
-      });
-    });
-
-    await latrGatewayFetch(oauth, LATR_GATEWAY_MIGRATE_LEXICONS_PATH, {
-      method: "POST",
-    });
-
-    expect(upstreamHeader).toBe("");
-    expect(contentType).toBe("application/json");
-    const body = JSON.parse(requestBody) as { upstreamDpopProof: string };
-    expect(body.upstreamDpopProof.split(",")).toHaveLength(32);
-  });
-
   test("bookmark setState uses the published getRecord/applyWrites proof plan", async () => {
     let upstreamHeader = "";
     globalThis.fetch = (async (_url, init) => {
@@ -252,7 +143,7 @@ describe("latrGatewayFetch upstream proofs", () => {
       }),
     });
 
-    expect(upstreamHeader.split(",")).toHaveLength(3);
+    expect(upstreamHeader.split(",")).toHaveLength(4);
   });
 
   test("tag methods use their published bounded proof plans", async () => {
@@ -286,7 +177,7 @@ describe("latrGatewayFetch upstream proofs", () => {
       body: JSON.stringify({ tag: "Reference", limit: 25 }),
     });
 
-    expect(proofCounts).toEqual([1, 4, 2, 2]);
+    expect(proofCounts).toEqual([2, 5, 3, 3]);
   });
 
   test("bookmark migration carries its published pool in the body", async () => {
@@ -318,36 +209,7 @@ describe("latrGatewayFetch upstream proofs", () => {
     expect(upstreamHeader).toBe("");
     expect(body.limit).toBe(25);
     expect(body.cursor).toBe("retry-cursor");
-    expect(body.upstreamDpopProof.split(",")).toHaveLength(90);
-  });
-
-  test("POST /v1/latr/saves sends save upstream proofs", async () => {
-    let upstreamHeader = "";
-
-    globalThis.fetch = (async (_url, init) => {
-      upstreamHeader = String(
-        new Headers(init?.headers).get(LATR_UPSTREAM_DPOP_HEADER) ?? ""
-      );
-      return new Response(JSON.stringify({ ok: true, kind: "url" }), {
-        status: 201,
-        headers: { "Content-Type": "application/json" },
-      });
-    }) as typeof fetch;
-
-    const oauth = mockOAuthSession(async () => {
-      return new Response(JSON.stringify({ error: "Use DPoP nonce" }), {
-        status: 400,
-        headers: { "DPoP-Nonce": "fresh-pds-nonce" },
-      });
-    });
-
-    await latrGatewayFetch(oauth, "/v1/latr/saves", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kind: "url", url: "https://example.com" }),
-    });
-
-    expect(upstreamHeader.split(",")).toHaveLength(8);
+    expect(body.upstreamDpopProof.split(",")).toHaveLength(367);
   });
 
   test("sends explicit gateway Authorization and DPoP headers", async () => {
@@ -376,7 +238,7 @@ describe("latrGatewayFetch upstream proofs", () => {
       (claims) => claimsSeen.push(claims)
     );
 
-    await latrGatewayFetch(oauth, "/v1/latr/og-preview?url=https://example.com", {
+    await latrGatewayFetch(oauth, "/xrpc/link.latr.preview.getOpenGraph?url=https://example.com", {
       method: "GET",
     });
 
@@ -385,7 +247,7 @@ describe("latrGatewayFetch upstream proofs", () => {
     expect(upstreamDpop).toBe("proof-2");
     expect(claimsSeen[0]).toMatchObject({
       htm: "GET",
-      htu: "http://127.0.0.1:8080/v1/latr/og-preview",
+      htu: "http://127.0.0.1:8080/xrpc/link.latr.preview.getOpenGraph",
     });
     expect(claimsSeen[1]).toMatchObject({
       htm: "GET",
@@ -395,7 +257,7 @@ describe("latrGatewayFetch upstream proofs", () => {
     });
   });
 
-  test("GET /v1/latr/discover/at-uri sends a PDS session attestation proof", async () => {
+  test("GET /xrpc/link.latr.discovery.resolveUrl sends a PDS session attestation proof", async () => {
     let upstreamDpop = "";
     const claimsSeen: Record<string, string | number>[] = [];
 
@@ -419,7 +281,7 @@ describe("latrGatewayFetch upstream proofs", () => {
 
     await latrGatewayFetch(
       oauth,
-      "/v1/latr/discover/at-uri?uri=at%3A%2F%2Fdid%3Aplc%3Atest%2Fapp.bsky.feed.post%2Fabc",
+      "/xrpc/link.latr.discovery.resolveUrl?uri=at%3A%2F%2Fdid%3Aplc%3Atest%2Fapp.bsky.feed.post%2Fabc",
       { method: "GET" }
     );
 
@@ -474,7 +336,7 @@ describe("latrGatewayFetch upstream proofs", () => {
     });
 
     try {
-      await latrGatewayFetch(oauth, "/v1/latr/saves", { method: "GET" });
+      await latrGatewayFetch(oauth, "/xrpc/link.latr.bookmarks.listBookmarks", { method: "GET" });
     } finally {
       globalThis.window = previousWindow;
     }
@@ -516,7 +378,7 @@ describe("latrGatewayFetch upstream proofs", () => {
     );
 
     try {
-      await latrGatewayFetch(oauth, "/v1/latr/saves?limit=1", {
+      await latrGatewayFetch(oauth, "/xrpc/link.latr.bookmarks.listBookmarks?limit=1", {
         method: "GET",
       });
     } finally {
@@ -524,7 +386,7 @@ describe("latrGatewayFetch upstream proofs", () => {
     }
 
     expect(requestUrl).toBe(
-      "https://latr.link/api/latr-gateway/v1/latr/saves?limit=1"
+      "https://latr.link/api/latr-gateway/xrpc/link.latr.bookmarks.listBookmarks?limit=1"
     );
     expect(requestHeaders.get("Authorization")).toBeNull();
     expect(requestHeaders.get("DPoP")).toBeNull();
@@ -536,7 +398,58 @@ describe("latrGatewayFetch upstream proofs", () => {
     expect(requestHeaders.get(LATR_PROXY_USER_DPOP_HEADER)).toBe("proof-1");
     expect(claimsSeen[0]).toMatchObject({
       htm: "GET",
-      htu: "https://latr.link/api/latr-gateway/v1/latr/saves",
+      htu: "https://latr.link/api/latr-gateway/xrpc/link.latr.bookmarks.listBookmarks",
     });
+  });
+  test("rejects retired REST and saved-item routes before minting proofs", async () => {
+    const oauth = mockOAuthSession(async () => { throw new Error("must not contact PDS"); });
+    for (const path of ["/v1/latr/saves", "/xrpc/link.latr.saved.listItems", "/xrpc/link.latr.developer.listClients"]) {
+      await expect(latrGatewayFetch(oauth, path)).rejects.toThrow("Unsupported L@tr gateway endpoint");
+    }
+  });
+
+});
+
+
+describe("account bootstrap before gateway bookmark access", () => {
+  test("runs verified public and legacy moves before the first bookmark read", async () => {
+    const paths: string[] = [];
+    globalThis.fetch = (async (url) => {
+      const path = new URL(String(url)).pathname;
+      paths.push(path);
+      return new Response(JSON.stringify(path.endsWith("listBookmarks")
+        ? { bookmarks: [] } : { ok: true, skippedConflict: 0, storage: "space" }), { status: 200 });
+    }) as typeof fetch;
+    const oauth = mockOAuthSession(async () => new Response(null, { status: 400, headers: { "DPoP-Nonce": "nonce" } }), undefined, false);
+    await latrGatewayJson(oauth, latrXrpcPath(LATR_XRPC.listBookmarks));
+    await latrGatewayJson(oauth, latrXrpcPath(LATR_XRPC.listBookmarks));
+    expect(paths).toEqual([
+      "/xrpc/link.latr.spaces.migratePublic", "/xrpc/link.latr.bookmarks.migrateLegacy",
+      "/xrpc/link.latr.bookmarks.listBookmarks", "/xrpc/link.latr.bookmarks.listBookmarks",
+    ]);
+  });
+  test("unsupported capability selects public proof targets and skips the legacy move", async () => {
+    const paths: string[] = [];
+    const claims: Record<string, string | number>[] = [];
+    globalThis.fetch = (async url => {
+      const path = new URL(String(url)).pathname;
+      paths.push(path);
+      return new Response(JSON.stringify(path.endsWith("migratePublic")
+        ? { ok: true, skippedConflict: 0, storage: "public" } : { bookmarks: [] }), { status: 200 });
+    }) as typeof fetch;
+    const oauth = mockOAuthSession(async () => new Response(null, { status: 400, headers: { "DPoP-Nonce": "nonce" } }), claim => claims.push(claim), false);
+    await latrGatewayJson(oauth, latrXrpcPath(LATR_XRPC.listBookmarks));
+    expect(paths).toEqual(["/xrpc/link.latr.spaces.migratePublic", "/xrpc/link.latr.bookmarks.listBookmarks"]);
+    expect(claims.some(claim => String(claim.htu).includes("com.atproto.repo.listRecords"))).toBe(true);
+  });
+  test("a migration authorization failure prevents the bookmark read", async () => {
+    const paths: string[] = [];
+    globalThis.fetch = (async url => {
+      paths.push(new URL(String(url)).pathname);
+      return new Response(JSON.stringify({ error: "ExpiredToken", message: "Sign in again" }), { status: 401 });
+    }) as typeof fetch;
+    const oauth = mockOAuthSession(async () => new Response(null, { status: 400, headers: { "DPoP-Nonce": "nonce" } }), undefined, false);
+    await expect(latrGatewayJson(oauth, latrXrpcPath(LATR_XRPC.listBookmarks))).rejects.toMatchObject({ status: 401 });
+    expect(paths).toEqual(["/xrpc/link.latr.spaces.migratePublic"]);
   });
 });

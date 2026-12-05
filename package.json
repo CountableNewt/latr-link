@@ -1,7 +1,7 @@
 {
   "name": "latr-link",
   "private": true,
-  "workspaces": ["apps/*", "packages/*", "services/*"],
+  "workspaces": ["apps/web", "apps/extension", "packages/*", "services/*"],
   "scripts": {
     "build": "turbo build",
     "dev": "turbo dev",
@@ -15,7 +15,7 @@
     "turbo": "latest"
   },
   "dependencies": {
-    "latr-packages": "github:CountableNewt/latr-packages#e959a47750a50de0f50a8b40820a027328ebf37d"
+    "latr-packages": "github:CountableNewt/latr-packages#41f87eda7b84c4f2cd9e426f5fc9f373639696a9"
   },
   "packageManager": "bun@1.3.14"
 }

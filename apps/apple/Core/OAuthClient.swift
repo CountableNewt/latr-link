@@ -136,8 +136,9 @@ public actor OAuthClient {
             let state = P256.Signing.PrivateKey().rawRepresentation.base64URL
             let key = P256.Signing.PrivateKey().rawRepresentation
             let signer = try DPoPSigner(privateKey: key)
+            let scope = await self.authorizationScopes(for: identity.pds)
             let fields = ["client_id": self.configuration.clientID.absoluteString, "redirect_uri": self.configuration.redirectURI.absoluteString,
-                          "response_type": "code", "scope": NativeConfiguration.scopes, "state": state, "login_hint": identity.did,
+                          "response_type": "code", "scope": scope, "state": state, "login_hint": identity.did,
                           "code_challenge": Data(SHA256.hash(data: Data(verifier.utf8))).base64URL, "code_challenge_method": "S256"]
             let par = try await self.oauthRequest(metadata.pushed_authorization_request_endpoint, fields: fields, signer: signer)
             guard let reply = try JSONSerialization.jsonObject(with: par) as? [String: Any], let requestURI = reply["request_uri"] as? String, !requestURI.isEmpty else { throw NativeError.invalidResponse }
@@ -183,6 +184,24 @@ public actor OAuthClient {
             return session
         }
     }
+    /// Only an explicit unknown-method response removes space permissions. Connectivity and
+    /// authorization failures keep the default request, so they cannot downgrade private data.
+    func authorizationScopes(for pds: URL) async -> String {
+        var request = URLRequest(url: pds.appending(path: "xrpc/com.atproto.space.listSpaces"))
+        request.timeoutInterval = 8
+        guard let result = try? await http.send(request), [400, 404, 501].contains(result.response.statusCode),
+              let object = try? JSONSerialization.jsonObject(with: result.data) as? [String: Any],
+              let error = object["error"] as? String else {
+            return NativeConfiguration.scopes
+        }
+        let knownUnsupported = ["MethodNotImplemented", "MethodNotFound", "UnknownMethod", "NotImplemented", "XRPCNotSupported", "XrpcNotSupported"].contains(error)
+        let unknownHandler = result.response.statusCode == 404 && error == "InvalidRequest" && object["message"] as? String == "Unknown handler"
+        guard knownUnsupported || unknownHandler else {
+            return NativeConfiguration.scopes
+        }
+        return NativeConfiguration.scopes.split(separator: " ").filter { !$0.hasPrefix("space:") }.joined(separator: " ")
+    }
+
     static func callbackParameters(_ callback: URL, expected: URL) throws -> [String: String] {
         guard var received = URLComponents(url: callback, resolvingAgainstBaseURL: false), let expectedParts = URLComponents(url: expected, resolvingAgainstBaseURL: false),
               received.fragment == nil else { throw NativeError.invalidCallback }

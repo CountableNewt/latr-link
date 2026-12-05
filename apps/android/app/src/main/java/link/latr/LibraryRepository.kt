@@ -102,7 +102,7 @@ class LibraryRepository(val auth: OAuthClient, private val dao: LibraryDao) {
         return counts.toSortedMap().map { TagCount(it.key, it.value) }
     }
     private fun requireOwnBookmark(bookmark: Bookmark) {
-        require(java.net.URI(bookmark.uri).rawAuthority == did()) { "The account changed. Reload the library before editing this bookmark." }
+        require(Contracts.ownsBookmark(bookmark.uri, did())) { "The account changed. Reload the library before editing this bookmark." }
     }
     suspend fun changeState(bookmark: Bookmark) = mutex.withLock {
         requireOwnBookmark(bookmark)
@@ -151,29 +151,16 @@ class LibraryRepository(val auth: OAuthClient, private val dao: LibraryDao) {
     }
     suspend fun migrate(expectedDID: String = did(), progress: (String) -> Unit) = mutex.withLock {
         require(expectedDID == did()) { "The account changed. Review migration again." }
-        val key = "migration-${did()}"
-        var state = auth.vault.get(key) ?: JSONObject()
-        var cursor = state.text("cursor")
-        var conflicts = if (cursor == null) 0 else state.optInt("skippedConflict")
-        val seen = mutableSetOf<String>()
-        do {
-            val input = JSONObject().put("limit", 25).apply { cursor?.let { put("cursor", it) } }
-            val response = auth.gateway("migrateLegacy", "POST", input)
-            cursor = response.text("cursor")
-            require(cursor == null || seen.add(cursor)) { "The server repeated a migration cursor." }
-            conflicts += response.optInt("skippedConflict")
-            state = JSONObject().put("complete", cursor == null && conflicts == 0).put("skippedConflict", conflicts).apply { cursor?.let { put("cursor", it) } }
-            auth.vault.put(key, state)
-            progress(if (cursor == null && conflicts == 0) "Migration complete." else "Migrating another batch…")
-        } while (cursor != null)
-        require(conflicts == 0) { "Migration retained $conflicts conflicting records. Run migration again after concurrent edits settle." }
+        auth.ensureStorage(retry = true)
+        progress("Account storage is ready.")
     }
+
     suspend fun clearCache() = mutex.withLock { dao.clearCache(did()) }
     suspend fun exportJSON(): String {
         val (account, rows) = allPages()
         return JSONObject().put("exportedAt", Instant.now().toString()).put("did", account).put("savedItems", JSONArray(rows.map { val item = JSONObject(it.json); JSONObject().put("uri", item.getString("uri")).put("cid", item.getString("cid")).put("value", item.getJSONObject("value")) })).toString(2)
     }
-    fun needsMigration() = auth.did?.let { auth.vault.get("migration-$it")?.optBoolean("complete") != true } ?: false
+    fun needsMigration() = false // Storage initialization is mandatory inside every gateway operation.
     suspend fun resolveReadingURL(subject: String): String? {
         if (subject.startsWith("https://") || subject.startsWith("http://")) return subject
         val uri = java.net.URI(Contracts.subject(subject))

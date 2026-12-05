@@ -33,8 +33,8 @@ actor MemorySessionVault: SessionVault {
 }
 private actor PreviewHTTPClient: NativeHTTPClient {
     var rows: [BookmarkView] = [
-        BookmarkView(record: RepositoryRecord(uri: "at://did:plc:nativepreview/community.lexicon.bookmarks.bookmark/one", cid: "preview-one", value: CommunityBookmark(subject: "https://developer.apple.com/swiftui/", createdAt: "2026-09-14T00:00:00Z", tags: ["Development", "Read later"])), preview: OpenGraphPreview(title: "Build with SwiftUI", description: "A native way to build great apps across Apple platforms.", siteName: "Apple Developer")),
-        BookmarkView(record: RepositoryRecord(uri: "at://did:plc:nativepreview/community.lexicon.bookmarks.bookmark/two", cid: "preview-two", value: CommunityBookmark(subject: "https://atproto.com/", createdAt: "2026-09-13T00:00:00Z", tags: ["Open web"])), preview: OpenGraphPreview(title: "A social internet built on open protocols", description: "Explore portable identity and the shared social web.", siteName: "AT Protocol"))
+        BookmarkView(record: RepositoryRecord(uri: "at:space/did:plc:nativepreview/link.latr.personal/self/did:plc:nativepreview/community.lexicon.bookmarks.bookmark/one", cid: "preview-one", value: CommunityBookmark(subject: "https://developer.apple.com/swiftui/", createdAt: "2026-09-14T00:00:00Z", tags: ["Development", "Read later"])), preview: OpenGraphPreview(title: "Build with SwiftUI", description: "A native way to build great apps across Apple platforms.", siteName: "Apple Developer")),
+        BookmarkView(record: RepositoryRecord(uri: "at:space/did:plc:nativepreview/link.latr.personal/self/did:plc:nativepreview/community.lexicon.bookmarks.bookmark/two", cid: "preview-two", value: CommunityBookmark(subject: "https://atproto.com/", createdAt: "2026-09-13T00:00:00Z", tags: ["Open web"])), preview: OpenGraphPreview(title: "A social internet built on open protocols", description: "Explore portable identity and the shared social web.", siteName: "AT Protocol"))
     ]
     func send(_ request: URLRequest) throws -> HTTPResult {
         guard let url = request.url else { throw NativeError.invalidResponse }
@@ -44,6 +44,10 @@ private actor PreviewHTTPClient: NativeHTTPClient {
         if url.host == "pds.example.com" {
             status = request.httpMethod == "POST" ? 400 : 200
             object = status == 400 ? ["error": "InvalidRequest"] : ["records": []]
+        } else if method == "link.latr.preferences.getPreferences" {
+            object = ["preferences": ["theme": "system", "font": "sans", "boldText": false]]
+        } else if method == "link.latr.preferences.setPreferences", let body = request.httpBody {
+            object = try JSONSerialization.jsonObject(with: body)
         } else if method == "link.latr.bookmarks.listBookmarks" {
             let tag = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "tag" })?.value
             let filtered = rows.filter { row in tag == nil || row.tags.contains(where: { Data($0.utf8) == Data(tag!.utf8) }) }
@@ -54,8 +58,10 @@ private actor PreviewHTTPClient: NativeHTTPClient {
             object = ["tagCounts": counts.keys.sorted().map { ["tag": $0, "count": counts[$0]!] as [String: Any] }, "scanned": rows.count]
         } else if method == "link.latr.bookmarks.saveBookmark", let body = request.httpBody,
                   let input = try? JSONDecoder().decode(LatrSaveBookmarkInput.self, from: body) {
-            let row = BookmarkView(record: RepositoryRecord(uri: "at://did:plc:nativepreview/community.lexicon.bookmarks.bookmark/\(UUID().uuidString)", cid: "preview", value: CommunityBookmark(subject: input.subject, createdAt: ISO8601DateFormatter().string(from: Date()), tags: input.tags)))
+            let row = BookmarkView(record: RepositoryRecord(uri: "at:space/did:plc:nativepreview/link.latr.personal/self/did:plc:nativepreview/community.lexicon.bookmarks.bookmark/\(UUID().uuidString)", cid: "preview", value: CommunityBookmark(subject: input.subject, createdAt: ISO8601DateFormatter().string(from: Date()), tags: input.tags)))
             rows.insert(row, at: 0); object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(row))
+        } else if method == "link.latr.spaces.migratePublic" {
+            object = ["ok": true, "scanned": 0, "created": 0, "reused": 0, "skippedConflict": 0, "retired": 0]
         } else if method == "link.latr.bookmarks.migrateLegacy" {
             object = ["ok": true, "scanned": 0, "created": 0, "reused": 0, "duplicates": 0, "skippedConflict": 0, "cached": 0, "retired": 0]
         } else if method == "link.latr.bookmarks.syncMetadata" {

@@ -114,6 +114,7 @@ class LibraryViewModel(application: android.app.Application, val repository: Lib
         val account = repository.auth.did
         local()
         if (repository.auth.did == null) return
+        app.settings.synchronize(repository.auth)
         repository.drainQueue { if (account == repository.auth.did) pending = repository.pending() }
         if (account != repository.auth.did) return
         pending = repository.pending()
@@ -188,7 +189,7 @@ class LibraryViewModel(application: android.app.Application, val repository: Lib
     fun discard(item: PendingSave) = action { repository.discard(item.id); pending = repository.pending() }
     fun migrate() = action { repository.migrate(did ?: error("Sign in to continue.")) { message = it }; refresh(); message = "Migration complete." }
     fun clearCache() = action { repository.clearCache(); rows = emptyList(); message = "Local library cache cleared. Pending saves are preserved." }
-    fun appearance(value: Appearance) { viewModelScope.launch { app.settings.set(value) } }
+    fun appearance(value: Appearance) { val account = repository.auth.did; viewModelScope.launch { try { app.settings.set(value, repository.auth, account) } catch (error: Exception) { if (error is kotlinx.coroutines.CancellationException) throw error; message = error.message } } }
 }
 open class MainActivity : ComponentActivity() {
     protected val model by lazy { ViewModelProvider(this)[LibraryViewModel::class.java] }
@@ -364,7 +365,7 @@ class ShareActivity : MainActivity() {
                         TextButton(onClick = model::clearCache, enabled = !model.busy) { Text("Clear local library cache") }
                         Text("Migrate legacy bookmarks", style = MaterialTheme.typography.titleMedium)
                         Text("Resume conversion of old L@tr records into community bookmarks. Existing community bookmarks remain readable if migration fails.")
-                        TextButton(onClick = model::migrate, enabled = !model.busy) { Text("Run or resume migration") }
+                        TextButton(onClick = model::migrate, enabled = !model.busy) { Text("Retry storage setup") }
                         TextButton(onClick = { feedback = true }, enabled = !model.busy) { Text("Send public feedback") }
                         TextButton(onClick = { openExternal(context, "${BuildConfig.WEB_ORIGIN}/support") }) { Text("Support") }
                         TextButton(onClick = { openExternal(context, "${BuildConfig.WEB_ORIGIN}/privacy") }) { Text("Privacy") }

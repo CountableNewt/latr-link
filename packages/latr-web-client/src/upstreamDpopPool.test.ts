@@ -32,18 +32,19 @@ function session(nonce?: string) {
 }
 
 describe("Gateway upstream proof pools", () => {
-  test("Save obtains one nonce for eleven distinct method-bound proofs", async () => {
+  test("Save obtains one nonce for twelve distinct method-bound proofs", async () => {
     const { oauth, requests, claims } = session("current-nonce");
     const plan = bookmarkUpstreamProofPlanForGatewayRequest("POST", "/xrpc/link.latr.bookmarks.saveBookmark")!;
     const pool = await createChainedUpstreamDpopProofPool(oauth, [...plan.specs], { accessToken: "access-token" });
     expect(requests).toHaveLength(1);
     expect(requests[0].method).toBe("GET");
-    expect(pool.split(",")).toHaveLength(11);
-    expect(new Set(claims.map((proof) => proof.jti)).size).toBe(11);
+    expect(pool.split(",")).toHaveLength(12);
+    expect(new Set(claims.map((proof) => proof.jti)).size).toBe(12);
     expect(claims.map((proof) => [proof.htm, proof.htu])).toEqual([
-      ...Array.from({ length: 8 }, () => ["GET", "https://pds.example/xrpc/com.atproto.repo.listRecords"]),
-      ...Array.from({ length: 2 }, () => ["GET", "https://pds.example/xrpc/com.atproto.repo.getRecord"]),
-      ["POST", "https://pds.example/xrpc/com.atproto.repo.applyWrites"],
+      ["POST", "https://pds.example/xrpc/com.atproto.space.createSpace"],
+      ...Array.from({ length: 8 }, () => ["GET", "https://pds.example/xrpc/com.atproto.space.listRecords"]),
+      ...Array.from({ length: 2 }, () => ["GET", "https://pds.example/xrpc/com.atproto.space.getRecord"]),
+      ["POST", "https://pds.example/xrpc/com.atproto.space.applyWrites"],
     ]);
     const expectedAth = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("access-token")));
     const ath = Buffer.from(expectedAth).toString("base64url");

@@ -19,7 +19,7 @@ run_job() {
 }
 
 if [ "${CI_PARALLEL:-1}" = "0" ]; then
-  run_job "gateway" "$SCRIPT_DIR/ci-gateway.sh"
+  run_job "gateway" "$SCRIPT_DIR/ci-go.sh"
   run_job "js" "$SCRIPT_DIR/ci-js.sh"
   exit 0
 fi
@@ -27,7 +27,7 @@ fi
 pids=()
 labels=()
 
-run_job "gateway" "$SCRIPT_DIR/ci-gateway.sh" &
+run_job "gateway" "$SCRIPT_DIR/ci-go.sh" &
 pids+=($!)
 labels+=("gateway")
 

@@ -35,20 +35,21 @@ describe("native public OAuth metadata", () => {
 });
 
 describe("native gateway compatibility", () => {
-  it("keeps PATCH state isolated while the canonical interface is POST", () => {
+  it("uses canonical POST state writes with authenticated private space proofs", () => {
     const state = nativeProofPlans().find(plan => plan.nsid === "link.latr.bookmarks.setState")!;
-    expect(state.method).toBe("PATCH");
+    expect(state.method).toBe("POST");
     expect(state.canonicalMethod).toBe("POST");
     expect(state.specs).toEqual([
-      { xrpcMethod: "com.atproto.repo.getRecord", httpMethod: "GET", count: 2 },
-      { xrpcMethod: "com.atproto.repo.applyWrites", httpMethod: "POST", count: 1 },
+      { xrpcMethod: "com.atproto.space.createSpace", httpMethod: "POST", count: 1 },
+      { xrpcMethod: "com.atproto.space.getRecord", httpMethod: "GET", count: 2 },
+      { xrpcMethod: "com.atproto.space.applyWrites", httpMethod: "POST", count: 1 },
     ]);
   });
   it("sends migration proofs in the body and uses current bookmark save calls", () => {
     const plans = nativeProofPlans();
     expect(plans.find(plan => plan.nsid.endsWith("migrateLegacy"))!.transport).toBe("body");
     const save = plans.find(plan => plan.nsid.endsWith("saveBookmark"))!;
-    expect(save.specs.reduce((sum, spec) => sum + (spec.count ?? 1), 0)).toBe(11);
+    expect(save.specs.reduce((sum, spec) => sum + (spec.count ?? 1), 0)).toBe(12);
     expect(save.specs.some(spec => spec.xrpcMethod === "com.atproto.repo.createRecord")).toBe(false);
   });
 });

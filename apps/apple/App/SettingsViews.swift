@@ -49,7 +49,7 @@ struct SettingsView: View {
             }
             Section("Migration") {
                 Text(model.migrationStatus).font(.callout)
-                Button("Check legacy saves and metadata") { Task { await model.migrate() } }
+                Button("Retry account storage setup") { Task { await model.migrate() } }
             }
             Section("About L@tr.link") {
                 Button("Send feedback", systemImage: "bubble.left.and.bubble.right") { showFeedback = true }

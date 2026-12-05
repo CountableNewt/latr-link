@@ -27,9 +27,15 @@ public actor NativeLibrary {
     public let store: NativeStore
     let http: any NativeHTTPClient
     private let queueLock: ProcessLock
+    let preferencesLock: ProcessLock
+    let storageDirectory: URL
+    var personalStorageModes: [String: NativeStorageMode] = [:]
+    var personalStorageTasks: [String: Task<NativeStorageMode, any Error>] = [:]
     init(configuration: NativeConfiguration, oauth: OAuthClient, store: NativeStore, http: any NativeHTTPClient, directory: URL) {
         self.configuration = configuration; self.oauth = oauth; self.store = store; self.http = http
         queueLock = ProcessLock(file: directory.appending(path: "queue.lock"))
+        preferencesLock = ProcessLock(file: directory.appending(path: "preferences.lock"))
+        storageDirectory = directory
     }
     private func accountKey(_ suffix: String) async throws -> String {
         cacheKey(suffix, did: try await accountDID())
@@ -39,8 +45,13 @@ public actor NativeLibrary {
         return session.did
     }
     private func cacheKey(_ suffix: String, did: String) -> String { "\(configuration.environment.rawValue):\(did):\(suffix)" }
+    func transport(for did: String) -> NativeGatewayTransport {
+        NativeGatewayTransport(oauth: oauth, configuration: configuration, http: http, expectedDID: did, prepareStorage: {
+            try await self.ensurePersonalStorage(expectedDID: did)
+        })
+    }
     private func client(for did: String) -> LatrXRPCClient {
-        LatrXRPCClient(transport: NativeGatewayTransport(oauth: oauth, configuration: configuration, http: http, expectedDID: did))
+        LatrXRPCClient(transport: transport(for: did))
     }
     public func bookmarkPage(tag: String? = nil, cursor: String? = nil, limit: Int = 50) async throws -> BookmarkPage {
         try await bookmarkPage(tag: tag, cursor: cursor, limit: limit, did: accountDID())
@@ -97,30 +108,31 @@ public actor NativeLibrary {
         let did = try await accountDID()
         guard expectedDID == nil || expectedDID == did else { throw NativeError.invalidIdentity }
         let subject = try SharedLinkParser.validatedSubject(subject)
-        let transport = NativeGatewayTransport(oauth: oauth, configuration: configuration, http: http, expectedDID: did)
+        let transport = transport(for: did)
         let input = LatrSaveBookmarkInput(subject: subject, tags: try TagValidation.normalize(tags))
         let row = try await JSONDecoder().decode(BookmarkView.self, from: transport.send(method: .saveBookmark, parameters: [], body: JSONEncoder().encode(input)))
         try await cache(row, did: did)
     }
     public func setState(bookmarkURI: String, archived: Bool) async throws {
-        let did = try await accountDID(), client = client(for: did)
+        let did = try await accountDID()
         try Self.validateOwner(bookmarkURI, did: did)
-        _ = try await client.setBookmarkState(.init(bookmarkUri: bookmarkURI, state: archived ? .archived : .unread))
+        let transport = transport(for: did)
+        _ = try await transport.send(method: .setBookmarkState, parameters: [], body: JSONEncoder().encode(["bookmarkUri": bookmarkURI, "state": archived ? "archived" : "unread"]))
         try await refreshCachedBookmark(uri: bookmarkURI, did: did)
     }
     public func setTags(bookmarkURI: String, tags: [String]) async throws {
         let did = try await accountDID()
         try Self.validateOwner(bookmarkURI, did: did)
-        try LatrPayloadValidator.validateATURI(bookmarkURI)
         let input = LatrSetBookmarkTagsInput(bookmarkUri: bookmarkURI, tags: try TagValidation.normalize(tags))
-        let transport = NativeGatewayTransport(oauth: oauth, configuration: configuration, http: http, expectedDID: did)
+        let transport = transport(for: did)
         let row = try await JSONDecoder().decode(BookmarkView.self, from: transport.send(method: .setBookmarkTags, parameters: [], body: JSONEncoder().encode(input)))
         try await cache(row, did: did)
     }
     public func deleteBookmark(uri: String) async throws {
-        let did = try await accountDID(), client = client(for: did)
+        let did = try await accountDID()
         try Self.validateOwner(uri, did: did)
-        _ = try await client.deleteBookmark(.init(bookmarkUri: uri))
+        let transport = transport(for: did)
+        _ = try await transport.send(method: .deleteBookmark, parameters: [], body: JSONEncoder().encode(["bookmarkUri": uri]))
         let key = cacheKey("bookmarks", did: did)
         var rows = try await store.value([BookmarkView].self, for: key) ?? []; rows.removeAll { $0.uri == uri }; try await store.set(rows, for: key)
     }
@@ -133,14 +145,22 @@ public actor NativeLibrary {
         guard let row = try await store.value([BookmarkView].self, for: cacheKey("bookmarks", did: did))?.first(where: { $0.uri == uri }) else { return }
         if let refreshed = try await client(for: did).getBookmark(subject: row.subject).bookmark { try await cache(refreshed, did: did) }
     }
-    private static func validateOwner(_ uri: String, did: String) throws {
-        guard uri.hasPrefix("at://\(did)/community.lexicon.bookmarks.bookmark/") else { throw NativeError.invalidIdentity }
+    static func validateOwner(_ uri: String, did: String) throws {
+        let prefixes = [
+            "at:space/\(did)/link.latr.personal/self/\(did)/community.lexicon.bookmarks.bookmark/",
+            "at://\(did)/community.lexicon.bookmarks.bookmark/"
+        ]
+        guard let prefix = prefixes.first(where: { uri.hasPrefix($0) }) else { throw NativeError.invalidIdentity }
+        let key = uri.dropFirst(prefix.count)
+        guard !key.isEmpty, key.utf8.count <= 512,
+              key.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "._~:-".contains($0)) }),
+              key != ".", key != ".." else { throw NativeError.invalidSubject }
     }
     public func renameTag(_ tag: String, replacement: String, progress: (@Sendable (Int) async -> Void)? = nil) async throws {
         let tag = try TagValidation.normalize(tag), replacement = try TagValidation.normalize(replacement)
         guard Data(tag.utf8) != Data(replacement.utf8) else { return }
         let did = try await accountDID()
-        let transport = NativeGatewayTransport(oauth: oauth, configuration: configuration, http: http, expectedDID: did)
+        let transport = transport(for: did)
         let name = try JSONEncoder().encode(["rename", tag, replacement]).base64URL
         try await runTagJob(name: name, source: tag, did: did, onProgress: progress) { cursor in
             let input = LatrRenameBookmarkTagInput(tag: tag, replacement: replacement, limit: 25, cursor: cursor)
@@ -177,7 +197,11 @@ public actor NativeLibrary {
         throw NativeError.storage("Some bookmarks changed during tag editing. Retry to update the remaining bookmarks.")
     }
     public func migrateLegacy() async throws {
-        let did = try await accountDID(), client = client(for: did)
+        _ = try await ensurePersonalStorage(retry: true)
+    }
+    func migrateLegacyRecords(expectedDID did: String) async throws {
+        guard try await accountDID() == did else { throw NativeError.invalidIdentity }
+        let client = client(for: did)
         let key = cacheKey("migration", did: did)
         var progress = try await store.value(Progress.self, for: key) ?? Progress()
         var seen = Set(progress.cursor.map { [$0] } ?? [])
@@ -190,10 +214,9 @@ public actor NativeLibrary {
         } while progress.cursor != nil
         try await store.remove(key)
         if progress.conflicts > 0 { throw NativeError.storage("Some legacy bookmarks conflicted with newer saves. Retry migration after reviewing your library.") }
-        try await store.set(true, for: cacheKey("migrationComplete", did: did))
     }
     public func migrateLegacyIfNeeded() async throws {
-        if try await store.value(Bool.self, for: accountKey("migrationComplete")) != true { try await migrateLegacy() }
+        _ = try await ensurePersonalStorage()
     }
     public func syncMetadata() async throws {
         let did = try await accountDID(), client = client(for: did)

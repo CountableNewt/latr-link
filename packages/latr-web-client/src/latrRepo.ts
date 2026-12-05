@@ -7,14 +7,9 @@ import {
   type LatrBookmarkView,
   type LatrListBookmarksOutput,
   type LatrListTagsOutput,
-  type LatrMigrationResult,
   type LatrTagMutationResult,
 } from "latr-packages/gateway-client";
 
-import {
-  isLexiconMigrationComplete,
-  markLexiconMigrationComplete,
-} from "./lexiconMigrationCache";
 import { latrGatewayJson } from "./latrGatewayClient";
 import type { SavedItemState } from "./latrRecords";
 
@@ -56,7 +51,6 @@ export class LatrRepo {
   }
 
   async listSavedItems(): Promise<LatrBookmarkView[]> {
-    await this.migrateLegacyLexiconsIfNeeded();
     await this.syncBookmarkMetadataBestEffort();
     const response = await latrGatewayJson<LatrListBookmarksOutput>(
       this.oauthSession,
@@ -76,7 +70,6 @@ export class LatrRepo {
     cursor?: string;
     tag?: string;
   }): Promise<SavedItemsPage> {
-    await this.migrateLegacyLexiconsIfNeeded();
     await this.syncBookmarkMetadataBestEffort(options);
     const params = new URLSearchParams({ limit: String(options.limit) });
     if (options.cursor) params.set("cursor", options.cursor);
@@ -127,30 +120,6 @@ export class LatrRepo {
     } catch {
       // Best-effort: community bookmarks remain visible and default to unread.
       // Retry every page refresh because other clients can add bookmarks later.
-    }
-  }
-
-  /** One-time legacy `com.latr.*` → `link.latr.*` migration (retries until complete). */
-  private async migrateLegacyLexiconsIfNeeded(): Promise<void> {
-    if (isLexiconMigrationComplete(this.did)) return;
-
-    const maxAttempts = 8;
-    let cursor: string | undefined;
-    try {
-      for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-        const summary = await latrGatewayJson<LatrMigrationResult>(
-          this.oauthSession,
-          latrXrpcPath(LATR_XRPC.migrateBookmarks),
-          { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ limit: 25, ...(cursor ? { cursor } : {}) }) }
-        );
-        if (!summary.cursor) {
-          markLexiconMigrationComplete(this.did);
-          return;
-        }
-        cursor = summary.cursor;
-      }
-    } catch {
-      // Best-effort: still list saves if migration fails (stale proofs, offline, etc.).
     }
   }
 

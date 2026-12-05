@@ -52,8 +52,8 @@ export function Providers({
   );
 
   return (
-    <ThemeProvider>
-      <AuthProvider>
+    <AuthProvider>
+      <ThemeProvider>
         <PersistQueryClientProvider
           client={queryClient}
           persistOptions={{
@@ -66,7 +66,7 @@ export function Providers({
         >
           {children}
         </PersistQueryClientProvider>
-      </AuthProvider>
-    </ThemeProvider>
+      </ThemeProvider>
+    </AuthProvider>
   );
 }
