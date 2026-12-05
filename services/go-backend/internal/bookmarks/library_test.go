@@ -7,6 +7,7 @@ import (
 	"github.com/CountableNewt/latr-link/services/go-backend/internal/auth"
 	"io"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -65,7 +66,31 @@ func (f *fakeRepo) library() *Library {
 					}
 				}
 			}
+			recordKey := func(v any) string {
+				if r, ok := v.(Record); ok {
+					return key(r.URI)
+				}
+				return str(v.(map[string]any), "rkey")
+			}
+			sort.Slice(rs, func(i, j int) bool { return recordKey(rs[i]) < recordKey(rs[j]) })
+			filtered := []any{}
+			for _, item := range rs {
+				if recordKey(item) > r.URL.Query().Get("cursor") {
+					filtered = append(filtered, item)
+				}
+			}
+			rs = filtered
+			limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+			next := ""
+			if limit > 0 && len(rs) > limit {
+				rs = rs[:limit]
+				next = recordKey(rs[len(rs)-1])
+			}
 			body = map[string]any{"records": rs}
+			if next != "" {
+				body.(map[string]any)["cursor"] = next
+			}
+
 		case "com.atproto.repo.getRecord", "com.atproto.space.getRecord":
 			if f.publicReadFailure && strings.Contains(r.URL.Path, ".repo.") {
 				status = 404
