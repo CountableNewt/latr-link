@@ -1,5 +1,6 @@
 {
   "name": "latr-link",
+  "license": "MIT",
   "private": true,
   "workspaces": ["apps/web", "apps/extension", "packages/*", "services/*"],
   "scripts": {

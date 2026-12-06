@@ -103,3 +103,11 @@ Vercel Git integration deploys branch previews and `main` production.
 Canonical schemas live in [CountableNewt/latr-packages](https://github.com/CountableNewt/latr-packages).
 Bookmarks use `community.lexicon.bookmarks.bookmark`; durable reading state uses
 `link.latr.bookmarks.metadata`. Do not duplicate lexicon schemas in this repo.
+
+## Releases
+
+The browser extension is versioned in `apps/extension/package.json` and tagged `extension-vX.Y.Z` on [Tangled](https://tangled.org/samclemente.me/latr-link/tags) when submitted to the stores. Reusable Swift code is published separately as [LatrKit](https://tangled.org/samclemente.me/latr-kit) (Swift Package Manager), and the TypeScript contracts as [`@samclemente/latr-*`](https://tangled.org/samclemente.me/latr-packages) on npm and ATPkgs.
+
+## License
+
+MIT © [Sam Clemente](https://samclemente.me) — see [LICENSE](LICENSE).
