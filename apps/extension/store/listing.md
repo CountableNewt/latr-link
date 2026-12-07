@@ -63,6 +63,11 @@ Save the user-selected current page, with optional user-authored tags, to the si
 - Categories: `Bookmarks`, `Tabs`
 - License: All Rights Reserved until the repository owner selects a public license
 
+### Release notes for 0.2.1
+
+- Save bookmarks to your personal Space on supported AT Protocol servers.
+- Sign out and back in after updating to grant the new Spaces permission.
+
 ### Release notes for 0.2.0
 
 - Add optional tags when saving pages.
