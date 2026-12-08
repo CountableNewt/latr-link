@@ -63,6 +63,11 @@ Save the user-selected current page, with optional user-authored tags, to the si
 - Categories: `Bookmarks`, `Tabs`
 - License: All Rights Reserved until the repository owner selects a public license
 
+### Release notes for 0.3.2
+
+- Restore the compact quick-save popup, page preview, and separate Settings page.
+- Keep bookmark saving to your personal Space on supported AT Protocol servers.
+
 ### Release notes for 0.3.1
 
 - Save bookmarks to your personal Space on supported AT Protocol servers.
