@@ -110,7 +110,7 @@ export function LibraryRightRail({
   const interactiveFilters = Boolean(onFilterChange);
 
   return (
-    <aside className={cn("hidden w-64 shrink-0 flex-col gap-5 xl:flex", className)}>
+    <aside className={cn("hidden w-56 shrink-0 flex-col gap-5 md:flex xl:w-64", className)}>
       <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
         <h2 className="text-sm font-semibold text-foreground">Quick Stats</h2>
         <dl className="mt-4 flex flex-col gap-3 text-sm">
