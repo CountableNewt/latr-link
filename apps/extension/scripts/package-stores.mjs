@@ -124,6 +124,8 @@ function validateBundle(directory, browserName) {
   assert(text.includes("https://latr.link/api/latr-gateway"), `${browserName} does not contain the Production proxy target`);
   assert(text.includes("https://api.latr.link/oauth/extension-client-metadata.json"), `${browserName} does not contain Production OAuth metadata`);
   assert(text.includes("https://latr.link/extension/callback"), `${browserName} does not contain the Production callback`);
+  assert(text.includes("space:link.latr.personal"), `${browserName} does not request the personal Spaces scope`);
+  assert(text.includes("com.atproto.space.listRecords"), `${browserName} does not include upstream Spaces listRecords proof support`);
   assert(!text.includes("https://api.testing.latr.link"), `${browserName} contains the Development gateway URL`);
   assert(!text.includes("http://127.0.0.1:8080"), `${browserName} contains the loopback gateway URL`);
 
