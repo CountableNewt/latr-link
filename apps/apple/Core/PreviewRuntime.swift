@@ -34,7 +34,7 @@ actor MemorySessionVault: SessionVault {
 private actor PreviewHTTPClient: NativeHTTPClient {
     var rows: [BookmarkView] = [
         BookmarkView(record: RepositoryRecord(uri: "at:space/did:plc:nativepreview/link.latr.personal/self/did:plc:nativepreview/community.lexicon.bookmarks.bookmark/one", cid: "preview-one", value: CommunityBookmark(subject: "https://developer.apple.com/swiftui/", createdAt: "2026-09-14T00:00:00Z", tags: ["Development", "Read later"])), preview: OpenGraphPreview(title: "Build with SwiftUI", description: "A native way to build great apps across Apple platforms.", siteName: "Apple Developer")),
-        BookmarkView(record: RepositoryRecord(uri: "at:space/did:plc:nativepreview/link.latr.personal/self/did:plc:nativepreview/community.lexicon.bookmarks.bookmark/two", cid: "preview-two", value: CommunityBookmark(subject: "https://atproto.com/", createdAt: "2026-09-13T00:00:00Z", tags: ["Open web"])), preview: OpenGraphPreview(title: "A social internet built on open protocols", description: "Explore portable identity and the shared social web.", siteName: "AT Protocol"))
+        BookmarkView(record: RepositoryRecord(uri: "at:space/did:plc:nativepreview/link.latr.personal/self/did:plc:nativepreview/community.lexicon.bookmarks.bookmark/two", cid: "preview-two", value: CommunityBookmark(subject: "https://atproto.com/", createdAt: "2026-09-13T00:00:00Z", tags: ["Open web"])), preview: nil)
     ]
     func send(_ request: URLRequest) throws -> HTTPResult {
         guard let url = request.url else { throw NativeError.invalidResponse }
@@ -44,6 +44,11 @@ private actor PreviewHTTPClient: NativeHTTPClient {
         if url.host == "pds.example.com" {
             status = request.httpMethod == "POST" ? 400 : 200
             object = status == 400 ? ["error": "InvalidRequest"] : ["records": []]
+        } else if method == "link.latr.preview.getOpenGraph" {
+            let subject = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "url" }?.value
+            object = subject == "https://atproto.com/"
+                ? ["title": "A social internet built on open protocols", "description": "Explore portable identity and the shared social web.", "siteName": "AT Protocol", "author": "AT Protocol Team"]
+                : [:]
         } else if method == "link.latr.preferences.getPreferences" {
             object = ["preferences": ["theme": "system", "font": "sans", "boldText": false]]
         } else if method == "link.latr.preferences.setPreferences", let body = request.httpBody {

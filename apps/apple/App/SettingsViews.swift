@@ -3,6 +3,58 @@ import PhotosUI
 import UniformTypeIdentifiers
 import LatrNativeCore
 
+struct ProfileView: View {
+    let model: AppModel
+
+    var body: some View {
+        List {
+            Section {
+                VStack(spacing: 12) {
+                    Image(systemName: "person.crop.circle.fill")
+                        .font(.system(size: 64))
+                        .foregroundStyle(.tint)
+                        .accessibilityHidden(true)
+                    Text(model.session?.handle ?? "Your account")
+                        .font(.title2.bold())
+                        .multilineTextAlignment(.center)
+                    if let did = model.session?.did {
+                        Text(did)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical)
+            }
+            Section("Your library") {
+                LabeledContent("Loaded links", value: model.bookmarks.count.formatted())
+                NavigationLink {
+                    PendingSavesView(model: model)
+                } label: {
+                    Label("Pending saves", systemImage: "clock")
+                        .badge(model.pending.count)
+                }
+            }
+            Section {
+                Text("Your saved links belong to you. They live in your personal data repository on AT Protocol.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("Profile")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink {
+                    SettingsView(model: model)
+                } label: {
+                    Label("Settings", systemImage: "gearshape")
+                }
+            }
+        }
+    }
+}
+
 struct SettingsView: View {
     @Bindable var model: AppModel
     @AppStorage("appearance") private var appearance = "system"
@@ -19,10 +71,10 @@ struct SettingsView: View {
                 Picker("Theme", selection: $appearance) {
                     Text("System").tag("system"); Text("Light").tag("light"); Text("Dark").tag("dark")
                 }
-                Picker("Font", selection: $fontDesign) {
+                Picker("Typography", selection: $fontDesign) {
                     Text("Sans serif").tag("sans"); Text("Serif").tag("serif"); Text("Monospace").tag("mono")
                 }
-                Toggle("Bold text", isOn: $boldText)
+                Toggle("Bold Text", isOn: $boldText)
             }
             Section("Account") {
                 LabeledContent("Handle", value: model.session?.handle ?? "—")
@@ -30,6 +82,15 @@ struct SettingsView: View {
                 Button("Sign out", role: .destructive) { showSignOut = true }
             }
             Section("Library data") {
+                NavigationLink {
+                    PendingSavesView(model: model)
+                } label: {
+                    LabeledContent {
+                        Text(model.pending.count, format: .number)
+                    } label: {
+                        Label("Pending saves", systemImage: "clock")
+                    }
+                }
                 Button(preparing ? "Preparing export…" : "Export library as JSON", systemImage: "square.and.arrow.up") {
                     guard let runtime = model.runtime else { return }
                     preparing = true
@@ -134,6 +195,7 @@ private struct FeedbackView: View {
                 }
             }.disabled(sending)
                 .navigationTitle("Feedback")
+                .interactiveDismissDisabled(sending)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button(postedURL == nil ? "Cancel" : "Done") { dismiss() }.disabled(sending) }
                     if postedURL == nil {

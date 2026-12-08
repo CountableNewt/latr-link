@@ -14,7 +14,7 @@ struct LatrLinkApp: App {
             RootView(model: model)
                 .preferredColorScheme(appearance == "system" ? nil : appearance == "dark" ? .dark : .light)
                 .fontDesign(fontDesign == "serif" ? .serif : fontDesign == "mono" ? .monospaced : .default)
-                .fontWeight(boldText ? .semibold : nil)
+                .fontWeight(boldText ? .bold : nil)
                 .tint(.blue)
                 .onChange(of: appearance) { model.preferencesChanged() }
                 .onChange(of: fontDesign) { model.preferencesChanged() }

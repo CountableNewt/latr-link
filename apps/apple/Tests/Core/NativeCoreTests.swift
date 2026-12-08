@@ -194,6 +194,10 @@ private actor GatewayFixtureHTTP: NativeHTTPClient {
         requests.append(request)
         if request.url!.host == "pds.example.com" { return try response(request, request.httpMethod == "POST" ? ["error": "InvalidRequest"] : ["records": []], status: request.httpMethod == "POST" ? 400 : 200, nonce: "nonce-\(requests.count)") }
         if challengeGateway { challengeGateway = false; return try response(request, ["error":"use_dpop_nonce"], status:401, nonce:"gateway-next") }
+        if request.url!.lastPathComponent == "link.latr.preview.getOpenGraph" {
+            if failSave { throw URLError(.notConnectedToInternet) }
+            return try response(request, ["title": "Fetched title", "description": "Fetched description", "siteName": "Example Publisher", "author": "Example Author", "image": "https://example.com/preview.png"])
+        }
         if request.url!.lastPathComponent == "link.latr.bookmarks.saveBookmark" {
             if failSave { throw URLError(.notConnectedToInternet) }
             return HTTPResult(data: page, response: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
@@ -245,6 +249,57 @@ private func testLibrary(directory: URL, vault: MemorySessionVault, http: Gatewa
     #expect(requests.first?.httpMethod == nil || requests.first?.httpMethod == "GET")
     #expect(try Set(proofs.map { try jwtObject($0, index: 1)["nonce"] as? String }).count == 4)
 }
+@Test func previewFallbackPreservesMetadataAndCachesPerAccount() async throws {
+    let directory = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let http = try GatewayFixtureHTTP()
+    let vault = MemorySessionVault(session: NativeRuntime.previewSession())
+    let library = try testLibrary(directory: directory, vault: vault, http: http)
+    let original = try #require(try await library.listBookmarks().first)
+    let row = BookmarkView(
+        record: RepositoryRecord(uri: original.uri, cid: original.cid, value: original.value),
+        metadataRecord: original.metadataRecord,
+        preview: OpenGraphPreview(title: "Server title", description: " ")
+    )
+    let fields = try #require(try await library.preview(for: row))
+    let enriched = row.fillingPreview(from: fields)
+    #expect(enriched.preview?.title == "Server title")
+    #expect(enriched.preview?.description == "Fetched description")
+    #expect(enriched.preview?.siteName == "Example Publisher")
+    #expect(enriched.preview?.author == "Example Author")
+    #expect(enriched.preview?.image == "https://example.com/preview.png")
+    #expect(enriched.uri == row.uri)
+    #expect(enriched.cid == row.cid)
+    #expect(enriched.tags == row.tags)
+    #expect(enriched.isArchived == row.isArchived)
+    _ = try await library.preview(for: row)
+    #expect(await http.requests.filter { $0.url?.lastPathComponent == "link.latr.preview.getOpenGraph" }.count == 1)
+    await vault.save(NativeRuntime.previewSession(did: "did:plc:other"))
+    _ = try await library.preview(for: row)
+    #expect(await http.requests.filter { $0.url?.lastPathComponent == "link.latr.preview.getOpenGraph" }.count == 2)
+}
+
+@Test func previewRuntimeFetchesMissingMetadata() async throws {
+    let directory = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let runtime = try NativeRuntime.preview(directory: directory)
+    let row = try #require(try await runtime.library.listBookmarks().first { $0.subject == "https://atproto.com/" })
+    #expect(row.preview == nil)
+    let fields = try #require(try await runtime.library.preview(for: row))
+    #expect(fields.title == "A social internet built on open protocols")
+}
+
+@Test func previewFailureDoesNotRemoveCachedBookmarks() async throws {
+    let directory = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let http = try GatewayFixtureHTTP(failSave: true)
+    let vault = MemorySessionVault(session: NativeRuntime.previewSession())
+    let library = try testLibrary(directory: directory, vault: vault, http: http)
+    let row = try #require(try await library.listBookmarks().first)
+    await #expect(throws: URLError.self) { try await library.preview(for: row) }
+    #expect(try await library.cachedBookmarks().map(\.uri) == [row.uri])
+}
+
 @Test func paginationTagCountsAndExport() async throws {
     let directory = try temporaryDirectory(); defer { try? FileManager.default.removeItem(at: directory) }
     let http = try GatewayFixtureHTTP(), vault = MemorySessionVault(session: NativeRuntime.previewSession())
