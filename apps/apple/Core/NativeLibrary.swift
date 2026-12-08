@@ -82,8 +82,42 @@ public actor NativeLibrary {
         if tag == nil { try await store.set(rows, for: cacheKey("bookmarks", did: did)) }
         return rows
     }
+    private struct CachedPreview: Codable {
+        let fields: OpenGraphPreview
+        let fetchedAt: Date
+    }
+
+    /// Fetch missing presentation metadata through the authenticated gateway, not the page itself.
+    public func preview(for bookmark: BookmarkView) async throws -> OpenGraphPreview? {
+        let did = try await accountDID()
+        let key = cacheKey("preview:\(Data(bookmark.subject.utf8).base64URL)", did: did)
+        if let cached = try await store.value(CachedPreview.self, for: key),
+           Date().timeIntervalSince(cached.fetchedAt) < 7 * 24 * 60 * 60 {
+            return cached.fields
+        }
+        guard let url = try await readingURL(for: bookmark) else { return nil }
+        try Task.checkCancellation()
+        let transport = transport(for: did)
+        let data = try await transport.send(
+            method: .getOpenGraph,
+            parameters: [URLQueryItem(name: "url", value: url.absoluteString)],
+            body: nil
+        )
+        let fields = try JSONDecoder().decode(OpenGraphPreview.self, from: data)
+        try Task.checkCancellation()
+        try await store.set(CachedPreview(fields: fields, fetchedAt: Date()), for: key)
+        return fields
+    }
+
     public func cachedBookmarks() async throws -> [BookmarkView] { try await store.value([BookmarkView].self, for: accountKey("bookmarks")) ?? [] }
-    public func clearCache() async throws { try await store.remove(accountKey("bookmarks")) }
+    public func clearCache() async throws {
+        let did = try await accountDID()
+        let key = cacheKey("bookmarks", did: did)
+        for row in try await store.value([BookmarkView].self, for: key) ?? [] {
+            try await store.remove(cacheKey("preview:\(Data(row.subject.utf8).base64URL)", did: did))
+        }
+        try await store.remove(key)
+    }
     public func listTags() async throws -> [LatrTagCount] {
         try await listTags(did: accountDID())
     }

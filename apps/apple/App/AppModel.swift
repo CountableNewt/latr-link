@@ -16,6 +16,7 @@ final class AppModel {
     var archivedDates: [String: String] = [:]
     var error: String?
     var notice: String?
+    private(set) var saveConfirmation = 0
     var loading = false
     var signingIn = false
     var migrationStatus = "Spaces initialize automatically. Public bookmarks remain available on PDSes that do not support spaces."
@@ -25,6 +26,9 @@ final class AppModel {
     private var preferencesTask: Task<Void, Never>?
     private var loadingPreferences = false
     private var preferencesLoadGeneration: UUID?
+    private var previewRequests = Set<String>()
+    private var previewFailures: [String: Date] = [:]
+    private var previewFields: [String: OpenGraphPreview] = [:]
 
     init() {
         do {
@@ -207,6 +211,37 @@ final class AppModel {
         catch { self.error = error.localizedDescription }
     }
 
+    func enrichPreview(for bookmark: BookmarkView) async {
+        guard bookmark.needsPreview, let runtime, let did = session?.did else { return }
+        let generation = accountGeneration
+        let key = "\(generation):\(did):\(bookmark.subject)"
+        if let fields = previewFields[key] {
+            applyPreview(fields, to: bookmark.uri)
+            return
+        }
+        if let failedAt = previewFailures[key], Date().timeIntervalSince(failedAt) < 60 { return }
+        guard previewRequests.insert(key).inserted else { return }
+        defer { previewRequests.remove(key) }
+        do {
+            guard let fields = try await runtime.library.preview(for: bookmark) else { return }
+            guard !Task.isCancelled, generation == accountGeneration else {
+                previewRequests.remove(key)
+                return
+            }
+            previewFields[key] = fields
+            applyPreview(fields, to: bookmark.uri)
+        } catch {
+            // A missing preview must never prevent reading a saved link.
+            if !Task.isCancelled { previewFailures[key] = Date() }
+        }
+    }
+
+    private func applyPreview(_ fields: OpenGraphPreview, to uri: String) {
+        guard let index = bookmarks.firstIndex(where: { $0.uri == uri }) else { return }
+        let updated = bookmarks[index].fillingPreview(from: fields)
+        if updated.preview != bookmarks[index].preview { bookmarks[index] = updated }
+    }
+
     func loadMore() async {
         guard let runtime, let cursor, !loadingMore, !loading else { return }
         let generation = accountGeneration
@@ -238,8 +273,13 @@ final class AppModel {
             guard generation == accountGeneration else { return true }
             pending = saves.filter { $0.did == nil || $0.did == session?.did }
             let remainsPending = pending.contains(where: { $0.id == queued.id })
-            notice = remainsPending ? "Pending — saved on this device and will retry when you open L@tr.link." : "Saved to L@tr.link."
-            if !remainsPending { await refresh() }
+            if remainsPending {
+                notice = "Pending — saved on this device and will retry when you open L@tr.link."
+            } else {
+                notice = nil
+                await refresh()
+                saveConfirmation &+= 1
+            }
             return true
         } catch { self.error = error.localizedDescription; return false }
     }

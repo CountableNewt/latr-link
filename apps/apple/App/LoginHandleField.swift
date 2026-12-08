@@ -9,12 +9,13 @@ struct LoginHandleField: View {
     @State private var selectedHandle: String?
     @State private var loading = false
     @State private var failed = false
-    @FocusState private var focused: Bool
+    @FocusState.Binding var focused: Bool
     private let client: LoginHandleTypeahead
     private struct SearchIdentity: Equatable { let handle: String; let signingIn: Bool }
 
-    init(handle: Binding<String>, signingIn: Bool, submit: @escaping () -> Void) {
+    init(handle: Binding<String>, signingIn: Bool, focused: FocusState<Bool>.Binding, submit: @escaping () -> Void) {
         _handle = handle
+        _focused = focused
         self.signingIn = signingIn
         self.submit = submit
         #if DEBUG
@@ -26,11 +27,34 @@ struct LoginHandleField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField("AT Protocol handle", text: $handle)
-                .textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled()
-                .keyboardType(.URL).textFieldStyle(.roundedBorder).focused($focused)
-                .onSubmit(submit)
-                .disabled(signingIn)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Handle").font(.headline)
+                HStack(spacing: 10) {
+                    Image(systemName: "at")
+                        .foregroundStyle(.tint)
+                        .accessibilityHidden(true)
+                    TextField("AT Protocol handle", text: $handle, prompt: Text(verbatim: "you.bsky.social"))
+                        .textContentType(.username)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                        .textFieldStyle(.plain)
+                        .focused($focused)
+                        .submitLabel(.continue)
+                        .onSubmit(submit)
+                        .disabled(signingIn)
+                        .accessibilityLabel("AT Protocol handle")
+                        .accessibilityIdentifier("login-handle-field")
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .frame(minHeight: 50)
+                .background(.background, in: .rect(cornerRadius: 12))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(focused ? Color.blue : Color.secondary.opacity(0.25), lineWidth: focused ? 2 : 1)
+                }
+            }
             if loading { ProgressView("Finding accounts…").font(.caption) }
             if !suggestions.isEmpty {
                 VStack(spacing: 0) {
@@ -49,7 +73,7 @@ struct LoginHandleField: View {
                                 }
                                 .frame(width: 40, height: 40).clipShape(.circle).accessibilityHidden(true)
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(suggestion.displayName?.isEmpty == false ? suggestion.displayName! : suggestion.handle).font(.body.weight(.medium)).foregroundStyle(.primary)
+                                    Text(suggestion.displayName.flatMap { $0.isEmpty ? nil : $0 } ?? suggestion.handle).font(.body.weight(.medium)).foregroundStyle(.primary)
                                     Text("@\(suggestion.handle)").font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 0)

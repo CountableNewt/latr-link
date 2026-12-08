@@ -80,7 +80,7 @@ private final class ShareModel {
             let tags = try TagValidation.normalize(tags)
             if session == nil {
                 _ = try await runtime.library.enqueueSave(subject: subject, tags: tags, expectedDID: nil)
-                status = "Draft retained. Open L@tr.link, sign in, then confirm the account under Pending saves."
+                status = "Draft retained. Open L@tr.link, sign in, then confirm the account in Settings under Pending saves."
             } else {
                 let save = try await runtime.library.enqueueSave(subject: subject, tags: tags, expectedDID: session?.did)
                 try? await runtime.library.drainPendingSaves()

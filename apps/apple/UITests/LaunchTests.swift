@@ -34,11 +34,28 @@ final class LaunchTests: XCTestCase {
         field.tap()
         field.typeText("https://example.com/native-share-test")
         app.buttons["Save"].tap()
-        XCTAssertTrue(app.staticTexts["Saved to L@tr.link."].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.staticTexts["https://example.com/native-share-test"].firstMatch.exists)
+        XCTAssertTrue(field.waitForNonExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["https://example.com/native-share-test"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Saved to L@tr.link."].exists)
         app.buttons["Other"].tap()
-        XCTAssertTrue(app.staticTexts["Build with SwiftUI"].exists)
+        XCTAssertTrue(app.staticTexts["Build with SwiftUI"].waitForExistence(timeout: 5))
         capture(app, name: "Library after native save")
+    }
+
+    @MainActor
+    func testMetadataFallbackAndTagList() {
+        let app = fixtureApp()
+        XCTAssertTrue(app.staticTexts["A social internet built on open protocols"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["AT Protocol Team"].exists)
+        app.buttons["Tags"].firstMatch.tap()
+        let card = app.buttons.containing(.staticText, identifier: "Development").firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Manage Development"].exists)
+        capture(app, name: "Tag list")
+        card.tap()
+        XCTAssertTrue(app.staticTexts["Build with SwiftUI"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["A social internet built on open protocols"].exists)
+        capture(app, name: "Metadata and tag filter")
     }
 
     @MainActor
@@ -46,6 +63,9 @@ final class LaunchTests: XCTestCase {
         let app = fixtureApp()
         XCTAssertTrue(app.staticTexts["Build with SwiftUI"].waitForExistence(timeout: 15))
         // iPad floating tabs expose both a wrapper and a nested button.
+        let profile = app.buttons["Profile"].firstMatch
+        XCTAssertTrue(profile.waitForExistence(timeout: 5))
+        profile.tap()
         let settings = app.buttons["Settings"].firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         settings.tap()
