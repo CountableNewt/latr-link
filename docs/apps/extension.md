@@ -94,4 +94,4 @@ Direct-gateway development credentials must be configured internally by the oper
 
 ## CI
 
-`scripts/ci.sh` runs Go and JavaScript checks, including extension typecheck, tests, and Chromium/Firefox builds. GitHub Actions also builds and verifies the public store packages and uploads them as CI artifacts.
+`scripts/ci.sh` runs Go and JavaScript checks, including extension typecheck, tests, and Chromium/Firefox builds. Tangled CI (`.tangled/workflows/extension-store.yml`) also builds and verifies the public store packages; run `bun run --cwd apps/extension package:stores` locally to get the archives.

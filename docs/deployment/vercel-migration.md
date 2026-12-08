@@ -63,8 +63,10 @@ this script does not migrate or restore them. Retain source backups privately.
 ### Release verification
 
 Run `bash scripts/ci.sh` and `bash scripts/ci-apple.sh` as appropriate before
-release. GitHub Actions validates code; Vercel's Git integration deploys branch
-previews and `main` production. Check the intended deployment revision, service
+release. Tangled CI validates code and deploys with the Vercel CLI
+(`scripts/deploy-vercel.sh`): `dev` to a preview aliased to `testing.latr.link`
+and `api.testing.latr.link`, `main` to production. Vercel's Git integration is
+disabled in `vercel.json`. Check the intended deployment revision, service
 bindings and database environment before promoting a release.
 
 Verify `/health`, `/ready`, OAuth metadata, private/no-store API responses and

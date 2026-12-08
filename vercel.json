@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["iad1"],
+  "git": { "deploymentEnabled": false },
   "services": {
     "web": {
       "root": "apps/web",

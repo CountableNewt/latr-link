@@ -1,0 +1,28 @@
+# Build and verify the Chrome and Firefox store packages.
+when:
+  - event: [push]
+    branch: [main, dev]
+  - event: [pull_request]
+    branch: [main, dev]
+  - event: [manual]
+
+engine: nixery
+
+dependencies:
+  nixpkgs:
+    - bash
+    - coreutils
+    - findutils
+    - gnugrep
+    - gnused
+    - git
+    - bun
+    - nodejs_22
+    - unzip
+
+steps:
+  - name: Package and verify browser store archives
+    command: |
+      export BUN_INSTALL_CACHE_DIR="$PWD/.ci/bun-cache"
+      bun install --frozen-lockfile
+      bun run --cwd apps/extension package:stores

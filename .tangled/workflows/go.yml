@@ -1,0 +1,32 @@
+# Go gateway and metadata checks. Mirrors scripts/ci-go.sh.
+when:
+  - event: [push]
+    branch: [main, dev]
+  - event: [pull_request]
+    branch: [main, dev]
+  - event: [manual]
+
+engine: nixery
+
+dependencies:
+  nixpkgs:
+    - bash
+    - coreutils
+    - findutils
+    - gnugrep
+    - gnused
+    - git
+    - go
+    - gcc
+    - python3
+
+environment:
+  CGO_ENABLED: "1"
+  GOFLAGS: "-buildvcs=false"
+
+steps:
+  - name: Go contracts, migrations, race tests, vet and build
+    command: |
+      export GOPATH="$PWD/.ci/go" GOCACHE="$PWD/.ci/go-build"
+      go version
+      bash scripts/ci-go.sh

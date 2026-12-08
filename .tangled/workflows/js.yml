@@ -1,0 +1,32 @@
+# Web, extension and latr-packages checks. Mirrors scripts/ci-js.sh.
+when:
+  - event: [push]
+    branch: [main, dev]
+  - event: [pull_request]
+    branch: [main, dev]
+  - event: [manual]
+
+engine: nixery
+
+dependencies:
+  nixpkgs:
+    - bash
+    - coreutils
+    - findutils
+    - gnugrep
+    - gnused
+    - git
+    - bun
+    - nodejs_22
+
+environment:
+  NEXT_PUBLIC_APP_ENV: test
+  NEXT_TELEMETRY_DISABLED: "1"
+  TURBO_TELEMETRY_DISABLED: "1"
+
+steps:
+  - name: Typecheck, lint, test and build web and extension
+    command: |
+      export BUN_INSTALL_CACHE_DIR="$PWD/.ci/bun-cache"
+      bun --version
+      bash scripts/ci-js.sh

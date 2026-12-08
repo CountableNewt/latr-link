@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shared CI entrypoint (GitHub Actions: .github/workflows/ci.yml).
+# Shared local CI entrypoint (Tangled CI runs the same scripts: .tangled/workflows/).
 # Runs gateway Go checks and JS monorepo checks in parallel when possible.
 set -euo pipefail
 

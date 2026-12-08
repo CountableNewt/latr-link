@@ -88,9 +88,12 @@ optional OAuth timeouts, redirects and local demo data.
 | `bun scripts/native-contracts.ts --check` | Native fixture parity with canonical contracts |
 | `bun run clean:swift` | Apple SwiftPM build-artifact cleanup |
 
-GitHub Actions runs Go, web/extension and native checks for PRs and `main`/`dev`
-pushes. It does not deploy infrastructure or connect to hosted databases.
-Vercel Git integration deploys branch previews and `main` production.
+Tangled CI (`.tangled/workflows/`) runs the Go, web/extension and browser
+store-package checks for PRs and `main`/`dev` pushes, and deploys with the
+Vercel CLI (`scripts/deploy-vercel.sh`): `dev` to a preview aliased to
+`testing.latr.link`, `main` to production. Vercel's Git integration is disabled
+(`git.deploymentEnabled: false`). CI never connects to hosted databases.
+Native Apple and Android checks run locally via their CI scripts.
 
 ## Documentation
 

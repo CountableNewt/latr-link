@@ -1,0 +1,21 @@
+# Deploy dev (preview + testing.latr.link) and main (production) to Vercel.
+# Needs the VERCEL_TOKEN secret in Tangled repo Settings → Pipelines.
+# Vercel builds remotely, so this runs alongside the check workflows; it is
+# not gated on them (Tangled workflows cannot depend on each other).
+when:
+  - event: [push]
+    branch: [main, dev]
+
+engine: nixery
+
+dependencies:
+  nixpkgs:
+    - bash
+    - coreutils
+    - gnugrep
+    - git
+    - nodejs_22
+
+steps:
+  - name: Deploy to Vercel
+    command: bash scripts/deploy-vercel.sh
