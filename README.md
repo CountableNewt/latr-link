@@ -93,7 +93,8 @@ store-package checks for PRs and `main`/`dev` pushes, and deploys with the
 Vercel CLI (`scripts/deploy-vercel.sh`): `dev` to a preview aliased to
 `testing.latr.link`, `main` to production. Vercel's Git integration is disabled
 (`git.deploymentEnabled: false`). CI never connects to hosted databases.
-Native Apple and Android checks run locally via their CI scripts.
+Apple checks run locally via `scripts/ci-apple.sh` until they move to Xcode Cloud;
+Android is on hold.
 
 ## Documentation
 
