@@ -23,26 +23,23 @@ vercel() { npx --yes "vercel@$CLI_VERSION" "$@" ${auth[@]+"${auth[@]}"}; }
 
 branch="${GITHUB_REF_NAME:-$(git rev-parse --abbrev-ref HEAD)}"
 sha="${GITHUB_SHA:-$(git rev-parse HEAD)}"
-deploy=(deploy --yes --json --archive=tgz
+deploy=(deploy --yes --archive=tgz
   --meta "gitCommitSha=$sha" --meta "gitCommitRef=$branch"
   --meta "githubRun=${GITHUB_RUN_ID:-local}")
 
-deployment_url() {
-  node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const u=JSON.parse(s).deployment?.url;if(!u)process.exit(1);console.log(u)})'
-}
-
-case "$branch" in
-  main)
-    url="$(vercel "${deploy[@]}" --prod | deployment_url)"
-    ;;
-  dev)
-    url="$(vercel "${deploy[@]}" | deployment_url)"
-    for domain in "${DEV_ALIASES[@]}"; do
-      vercel alias set "${url#https://}" "$domain"
-    done
-    ;;
-  *)
-    url="$(vercel "${deploy[@]}" | deployment_url)"
-    ;;
-esac
+# https://vercel.com/docs/cli/deploy guarantees the deployment URL on stdout.
+if [[ "$branch" == main ]]; then
+  deploy+=(--prod)
+fi
+url="$(vercel "${deploy[@]}")"
+if [[ ! "$url" =~ ^https://[a-zA-Z0-9.-]+/?$ ]]; then
+  echo "deploy-vercel: expected a single HTTPS deployment URL on stdout" >&2
+  exit 1
+fi
+if [[ "$branch" == dev ]]; then
+  host="${url#https://}"
+  for domain in "${DEV_ALIASES[@]}"; do
+    vercel alias set "${host%/}" "$domain"
+  done
+fi
 echo "deploy-vercel: $branch@${sha:0:7} → $url"
