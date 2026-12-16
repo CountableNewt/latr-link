@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploy the Vercel Services project with the Vercel CLI (Tangled CI: .tangled/workflows/deploy.yml).
+# Deploy the Vercel Services project with the Vercel CLI (GitHub Actions: .github/workflows/ci.yml).
 #   main → production; dev → preview aliased to testing.latr.link and api.testing.latr.link;
 #   any other branch → unaliased preview (useful for trying this script locally).
 set -euo pipefail
@@ -16,16 +16,16 @@ auth=()
 if [ -n "${VERCEL_TOKEN:-}" ]; then
   auth=(--token "$VERCEL_TOKEN")
 elif [ "${CI:-}" = true ]; then
-  echo "deploy-vercel: VERCEL_TOKEN is not set; add it under Tangled repo Settings → Pipelines → Secrets." >&2
+  echo "deploy-vercel: VERCEL_TOKEN is not set; add it under GitHub Settings → Secrets and variables → Actions." >&2
   exit 1
 fi
 vercel() { npx --yes "vercel@$CLI_VERSION" "$@" ${auth[@]+"${auth[@]}"}; }
 
-branch="${TANGLED_REF_NAME:-$(git rev-parse --abbrev-ref HEAD)}"
-sha="${TANGLED_SHA:-$(git rev-parse HEAD)}"
+branch="${GITHUB_REF_NAME:-$(git rev-parse --abbrev-ref HEAD)}"
+sha="${GITHUB_SHA:-$(git rev-parse HEAD)}"
 deploy=(deploy --yes --json --archive=tgz
   --meta "gitCommitSha=$sha" --meta "gitCommitRef=$branch"
-  --meta "tangledPipeline=${TANGLED_PIPELINE_ID:-local}")
+  --meta "githubRun=${GITHUB_RUN_ID:-local}")
 
 deployment_url() {
   node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const u=JSON.parse(s).deployment?.url;if(!u)process.exit(1);console.log(u)})'
