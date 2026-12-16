@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shared local CI entrypoint (Tangled CI runs the same scripts: .tangled/workflows/).
+# Shared local CI entrypoint (GitHub Actions runs the same scripts: .github/workflows/).
 # Runs gateway Go checks and JS monorepo checks in parallel when possible.
 set -euo pipefail
 
@@ -7,6 +7,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 SCRIPT_DIR="$(dirname "$0")"
+
+# Both jobs read the pinned contracts on a clean checkout.
+bun install --frozen-lockfile
 
 run_job() {
   local label="$1"

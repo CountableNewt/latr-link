@@ -88,7 +88,7 @@ optional OAuth timeouts, redirects and local demo data.
 | `bun scripts/native-contracts.ts --check` | Native fixture parity with canonical contracts |
 | `bun run clean:swift` | Apple SwiftPM build-artifact cleanup |
 
-Tangled CI (`.tangled/workflows/`) runs the Go, web/extension and browser
+GitHub Actions (`.github/workflows/`) runs the Go, web/extension and browser
 store-package checks for PRs and `main`/`dev` pushes, and deploys with the
 Vercel CLI (`scripts/deploy-vercel.sh`): `dev` to a preview aliased to
 `testing.latr.link`, `main` to production. Vercel's Git integration is disabled
@@ -110,7 +110,7 @@ Bookmarks use `community.lexicon.bookmarks.bookmark`; durable reading state uses
 
 ## Releases
 
-The browser extension is versioned in `apps/extension/package.json` and tagged `extension-vX.Y.Z` on [Tangled](https://tangled.org/samclemente.me/latr-link/tags) when submitted to the stores. Reusable Swift code is published separately as [LatrKit](https://tangled.org/samclemente.me/latr-kit) (Swift Package Manager), and the TypeScript contracts as [`@samclemente/latr-*`](https://tangled.org/samclemente.me/latr-packages) on npm and ATPkgs.
+The browser extension is versioned in `apps/extension/package.json` and tagged `extension-vX.Y.Z` on [GitHub](https://github.com/CountableNewt/latr-link/tags) when submitted to the stores. Reusable Swift code is published separately as [LatrKit](https://tangled.org/samclemente.me/latr-kit) (Swift Package Manager), and the TypeScript contracts as [`@samclemente/latr-*`](https://tangled.org/samclemente.me/latr-packages) on npm and ATPkgs.
 
 ## License
 

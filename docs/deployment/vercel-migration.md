@@ -63,7 +63,7 @@ this script does not migrate or restore them. Retain source backups privately.
 ### Release verification
 
 Run `bash scripts/ci.sh` and `bash scripts/ci-apple.sh` as appropriate before
-release. Tangled CI validates code and deploys with the Vercel CLI
+release. GitHub Actions validates code and deploys with the Vercel CLI
 (`scripts/deploy-vercel.sh`): `dev` to a preview aliased to `testing.latr.link`
 and `api.testing.latr.link`, `main` to production. Vercel's Git integration is
 disabled in `vercel.json`. Check the intended deployment revision, service
@@ -225,3 +225,10 @@ pass, and the migration CLI flags match the operating guide. No live database,
 DNS or provider state was changed or reverified during this documentation pass.
 Linear/MyContextProtocol tools remain unavailable; this audit records progress
 pending issue access. Existing user-owned Apple source edits remain excluded.
+
+## GitHub Actions configuration
+
+Add a Vercel token with access to the linked team and project as the repository
+Actions secret `VERCEL_TOKEN`. The deploy step runs only after all three checks
+pass on pushes to `dev` or `main`. Manual runs and pull requests only validate
+and package. Download the `extension-store` artifact for manual store submission.

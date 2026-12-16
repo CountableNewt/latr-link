@@ -24,6 +24,11 @@ jobs:
         with:
           go-version-file: services/go-backend/go.mod
           cache-dependency-path: services/go-backend/go.sum
+      # Contract generation reads the pinned latr-packages dependency.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - run: bun install --frozen-lockfile --ignore-scripts
       - run: bash scripts/ci-go.sh
 
   web:
@@ -42,6 +47,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.3.14
+      - run: bun install --frozen-lockfile
+      - run: bash scripts/test-deploy-vercel.sh
       - run: bash scripts/ci-js.sh
 
   extension-store:
@@ -61,5 +68,23 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: extension-store
-          path: apps/extension/.output/latr-link-*.zip
+          path: apps/extension/.output/store/
           if-no-files-found: error
+
+  deploy:
+    if: github.event_name == 'push' && github.repository == 'CountableNewt/latr-link'
+    needs: [go, web, extension-store]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: vercel-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: bash scripts/deploy-vercel.sh
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
